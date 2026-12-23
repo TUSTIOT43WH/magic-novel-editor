@@ -1,3 +1,5 @@
+import { isolated } from './provider-loader.mjs';
+const adapter=isolated('../app/lib/providers/provider-client.ts');
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -17,13 +19,15 @@ function loadTs(path, dependencies = {}, fetcher = () => { throw new Error('Unex
   return compiledModule.exports;
 }
 const imageModule = loadTs('../app/lib/story-images.ts');
+const anthropic = loadTs('../app/lib/anthropic-messages.ts');
+const presets = loadTs('../app/lib/text-model-presets.ts');
 // 1×1 透明 PNG，作为唯一被接受的正常图片样本。
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9l8AAAAASUVORK5CYII=';
 // 测试用连接信息，域名不可解析，保证请求只会命中注入的 fetcher。
 const connection = { apiUrl: 'https://provider.invalid/v1/chat/completions', apiKey: 'test-only', model: 'test-vision' };
 // 带上图片模块依赖并注入假上游，取出路由的 POST 处理函数。
 function route(fetcher) {
-  return loadTs('../app/api/generate/route.ts', { '../../lib/story-images': imageModule, '../../lib/assistant-gateway': { assistantGateway: () => { throw new Error('Unexpected assistant request'); } } }, fetcher).POST;
+  return loadTs('../app/api/generate/route.ts', { '../../lib/providers/provider-client':adapter, '../../lib/story-images': imageModule, '../../lib/anthropic-messages': anthropic, '../../lib/text-model-presets': presets, '../../lib/assistant-gateway': { assistantGateway: () => { throw new Error('Unexpected assistant request'); } } }, fetcher).POST;
 }
 // 把请求体包装成网关接口收到的 HTTP 请求。
 function request(body) {

@@ -1,0 +1,164 @@
+.ink-sprite {
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+  flex: none;
+  max-width: none;
+}
+.ink-forms {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.ink-forms button,
+.pm .ink-forms button,
+.writing-pet .ink-forms button {
+  display: grid;
+  grid-template-columns: 1fr;
+  place-items: center;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  isolation: isolate;
+  background: var(--studio-panel);
+  color: var(--ink);
+  font: 600 13px/1.6 var(--font-sans, sans-serif);
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  padding: 5px 5px 10px;
+  cursor: pointer;
+}
+.ink-forms button small {
+  font: 11px/1.4 monospace;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+.ink-forms .ink-land {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+  border-radius: 9px;
+  overflow: hidden;
+  margin-bottom: 7px;
+  min-height: 102px;
+}
+
+.ink-scenery {
+  position: absolute;
+  display: block;
+  background: transparent;
+  pointer-events: none;
+  image-rendering: pixelated;
+  z-index: -1;
+  user-select: none;
+}
+.ink-land .ink-scenery {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.writing-pet > .ink-scenery {
+  /* 靠边时收窄布景，保持角色尺寸、拖动坐标和鼠标命中区域不变。 */
+  --left-gap: var(--pet-x, 16px);
+  --right-gap: calc(100vw - var(--pet-x, calc(100vw - var(--pet-size) - 16px)) - var(--pet-size));
+  width: calc(100% + 2 * min(25%, var(--left-gap), var(--right-gap)));
+  height: min(120%, 100% + 16px);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: none;
+}
+.pm .pm-row .ink-time-preview {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pm .pm-row .ink-time-preview select {
+  margin: 0;
+  padding: 4px 8px;
+  width: auto;
+}
+.ink-land .ink-sprite {
+  filter: drop-shadow(0 4px 6px #23154a48);
+}
+.ink-forms.compact {
+  gap: 5px;
+}
+.ink-forms.compact button,
+.pm .ink-forms.compact button,
+.writing-pet .ink-forms.compact button {
+  font-size: 11px;
+  padding: 3px 0 5px;
+  border-radius: 9px;
+}
+.ink-forms.compact .ink-land {
+  min-height: 46px;
+  margin: 0;
+  background: none;
+}
+.ink-forms button:is([aria-pressed='true'], :hover),
+.pm .ink-forms button:is([aria-pressed='true'], :hover),
+.writing-pet .ink-forms button:is([aria-pressed='true'], :hover) {
+  background: var(--rust-wash);
+  color: var(--rust-dark);
+  border-color: var(--rust);
+  box-shadow: inset 0 0 0 1px var(--rust-line);
+}
+
+/* 临时像素特效不参与布局和命中检测。 */
+.writing-pet > .ink-play-effects {
+  position: absolute;
+  inset: -150% auto auto -300%;
+  width: 700%;
+  height: 400%;
+  max-width: none;
+  image-rendering: pixelated;
+  pointer-events: none;
+  z-index: 1;
+}
+.pm-pet-pop .ink-play {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--line);
+  margin: 5px 0 9px;
+}
+.pm.pm-pet-pop .ink-play button {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 7px 1px 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 10px;
+  background: var(--studio-panel);
+}
+.pm-pet-pop .ink-play canvas {
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.pm.pm-pet-pop .ink-play button:is(:hover, :focus-visible) {
+  background: var(--rust-wash);
+  border-color: var(--rust-line);
+}
+.pm.pm-pet-pop .ink-play-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.pm.pm-pet-pop .ink-play-title small {
+  color: var(--muted);
+  font-weight: normal;
+  font-size: 11px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ink-play[data-motion='true'] button:is(:hover, :focus-visible) canvas {
+    transform: translateY(-2px) rotate(-8deg);
+  }
+}

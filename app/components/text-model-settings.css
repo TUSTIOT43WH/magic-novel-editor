@@ -1,0 +1,18 @@
+.text-model-quick-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.text-model-quick-select select {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--card-2);
+  color: var(--ink-soft);
+  font: inherit;
+  max-width: 220px;
+  padding: 4px 6px;
+  text-overflow: ellipsis;
+}

@@ -2,10 +2,13 @@
 
 import type { ReactNode } from 'react';
 
-export type RailIconName = 'books' | 'editor' | 'agents' | 'outline' | 'knowledge' | 'relations' | 'timeline' | 'skills' | 'settings';
+export type RailIconName = 'home' | 'books' | 'editor' | 'agents' | 'outline' | 'knowledge' | 'relations' | 'timeline' | 'skills' | 'settings' | 'tasks' | 'continuation';
 
 // 左侧导航图标统一使用 24×24 线性网格：1.7 描边、圆角端点，颜色跟随 currentColor。
 const SHAPES: Record<RailIconName, ReactNode> = {
+  home: <path d="M3.5 10.5 12 3.3l8.5 7.2v9.3h-6v-5.9h-5v5.9h-6Z" />,
+  tasks: <><rect x="4.5" y="4" width="15" height="16" rx="2" /><path d="m7.5 9 1.5 1.5 2.6-2.6m1.5 2h3.4m-9 5h3m3 0h3" /></>,
+  continuation: <path d="M4 20V9c3-.8 5.6-.4 8 1.5v10c-2.4-1.9-5-2.3-8-1.5m8 1.5c2.4-1.9 5-2.3 8-1.5v-8M13 5h7m-2.8-2.8L20 5l-2.8 2.8" />,
   // 书库：书架上的三本书
   books: <>
     <path d="M3.2 5.6h4.6v14.6h-4.6z" />

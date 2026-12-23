@@ -1,3 +1,5 @@
+import { isolated } from './provider-loader.mjs';
+const adapter=isolated('../app/lib/providers/provider-client.ts');
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -14,6 +16,8 @@ function load(path, dependencies = {}, fetcher = () => { throw new Error('Unexpe
 }
 const tools = load('../app/lib/assistant-tools.ts');
 const images = load('../app/lib/story-images.ts');
+const anthropic = load('../app/lib/anthropic-messages.ts');
+const presets = load('../app/lib/text-model-presets.ts');
 const book = {
   book: { title: '测试作品' },
   chapters: [{ no: 7, title: '雨夜', summary: '测试角色甲在测试地点受伤', content: '测试角色甲在测试地点受伤。测试角色乙带她离开。' }, { no: 8, title: '旅途', summary: '', content: '测试角色乙继续赶路。'.repeat(1000) }],
@@ -33,9 +37,41 @@ function options(overrides = {}) {
   const state = { text: '', sources: [], notices: [], progress: [] };
   return { state, opts: { question: '主角此前在哪里受伤？', history: [], data: book, allowBook: true, connection, signal: new AbortController().signal, onText: (s) => state.text = s, onSources: (s) => state.sources = s, onNotice: (s) => state.notices.push(s), onProgress: (s) => state.progress.push(s), ...overrides } };
 }
-function gateway(fetcher) { return load('../app/lib/assistant-gateway.ts', { './assistant-tools': tools }, fetcher).assistantGateway; }
+function gateway(fetcher) { return load('../app/lib/assistant-gateway.ts', { './providers/provider-client':adapter, './assistant-tools': tools, './anthropic-messages': anthropic }, fetcher).assistantGateway; }
 const req = () => new Request('https://local.invalid/api/generate', { method: 'POST' });
 const msg = [{ role: 'user', content: '测试' }];
+
+test('Claude adapter maps native tool history and assembles fragmented tool input', async () => {
+  const preset = presets.findTextModelPreset('claude');
+  const previous = call('search_chapters', { query: '城门' }, 'tool-old');
+  const route = gateway(async (url, options) => {
+    assert.equal(url, preset.endpoint);
+    assert.equal(new Headers(options.headers).get('x-api-key'), 'test-secret');
+    const body = JSON.parse(options.body);
+    assert.equal(body.system, '按作品查证');
+    assert.ok(body.tools.some((tool) => tool.name === 'search_chapters' && tool.input_schema));
+    assert.deepEqual(body.messages.at(-1).content, [{ type: 'tool_result', tool_use_id: 'tool-old', content: '找到城门' }]);
+    const events = [
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '继续查询。' } },
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tool-next', name: 'search_chapters', input: {} } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"query":' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '"城墙"}' } },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' } },
+      { type: 'message_stop' },
+    ];
+    return new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  const response = await route(req(), { tools: [{}], messages: [
+    { role: 'system', content: '按作品查证' },
+    ...msg,
+    { role: 'assistant', content: '', tool_calls: [previous] },
+    { role: 'tool', content: '找到城门', tool_call_id: 'tool-old' },
+  ] }, preset.endpoint, 'test-secret', preset.model, preset);
+  const [delta, complete] = (await response.text()).trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(delta.text, '继续查询。');
+  assert.deepEqual(complete.toolCalls, [call('search_chapters', { query: '城墙' }, 'tool-next')]);
+  assert.equal(complete.finishReason, 'tool_calls');
+});
 const sse = (values) => new Response(values.map((x) => 'data: ' + (typeof x === 'string' ? x : JSON.stringify(x)) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
 
 test('all seven tools are read-only, bounded, scoped to supplied book and validate parameters', () => {
@@ -195,7 +231,7 @@ test('downstream cancellation aborts upstream fetch signal', async () => {
 });
 
 test('unconfigured assistant returns an explicit configuration error', async () => {
-  const route = load('../app/api/generate/route.ts', { '../../lib/story-images': images, '../../lib/assistant-gateway': { assistantGateway: () => { throw new Error('No configured model'); } } }).POST;
+  const route = load('../app/api/generate/route.ts', { '../../lib/providers/provider-client':adapter, '../../lib/story-images': images, '../../lib/anthropic-messages': anthropic, '../../lib/text-model-presets': presets, '../../lib/assistant-gateway': { assistantGateway: () => { throw new Error('No configured model'); } } }).POST;
   const result = await route(new Request('http://local.invalid/api/generate', { method: 'POST', body: JSON.stringify({ task: 'assistant', messages: msg }) }));
   assert.equal(result.status, 400);
   assert.match((await result.json()).error, /配置并启用模型连接/);

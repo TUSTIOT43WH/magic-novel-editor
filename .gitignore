@@ -38,3 +38,32 @@ next-env.d.ts
 /outputs/
 /work/
 /.git.codex-backup/
+
+# 本机开发配置、密钥和证书
+.dev.vars*
+.npmrc
+.openai/*
+!.openai/hosting.json
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+/.idea/
+/.vscode/
+
+# 本地书库、导出、演示资料和临时产物
+/tmp/
+/output/
+/backups/
+/演示视频演讲稿.md
+*.tsbuildinfo
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.zip
+*.mp4
+*.webm
+*.docx
+*.pdf

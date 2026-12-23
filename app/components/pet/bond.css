@@ -1,0 +1,91 @@
+.ink-bond {
+  font: 12px/1.5 var(--font-sans);
+  color: var(--ink-soft);
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ink-bond summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.ink-bond b {
+  color: var(--rust-dark);
+}
+.ink-bond[open] summary span:last-child {
+  color: var(--rust);
+}
+.ink-meter {
+  flex: 1;
+  height: 6px;
+  background: var(--line);
+  overflow: hidden;
+  border-radius: 8px;
+}
+.ink-meter i {
+  height: 100%;
+  display: block;
+  background: linear-gradient(90deg, #f895aa, #9780ea);
+  border-radius: 8px;
+}
+.ink-wardrobe {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 11px 0 8px;
+}
+.ink-wardrobe button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font: inherit;
+  padding: 5px 0;
+  border-radius: 11px;
+  color: var(--ink);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+.ink-wardrobe button[aria-pressed='true'],
+.ink-wardrobe button:enabled:hover {
+  background: var(--rust-wash);
+  border-color: var(--rust);
+  color: var(--rust-dark);
+}
+.ink-wardrobe button:disabled {
+  opacity: 0.75;
+}
+.ink-wardrobe small {
+  font-size: 11px;
+}
+.ink-bond p {
+  margin: 4px 0 0;
+}
+.ink-bond-gain {
+  position: fixed;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  box-shadow: var(--shadow-lg);
+  background: var(--card);
+  color: var(--rust-dark);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 7px 15px;
+  font-size: 13px;
+  z-index: 115;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .writing-pet[data-motion='true'] .ink-bond-gain {
+    animation: bond-pop 0.28s ease-out;
+  }
+  @keyframes bond-pop {
+    from {
+      transform: translate(-50%, 10px);
+      opacity: 0;
+    }
+  }
+}

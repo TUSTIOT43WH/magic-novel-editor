@@ -1,0 +1,149 @@
+.ink-word-flight {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  pointer-events: none;
+  width: 100vw;
+  height: 100vh;
+}
+.ink-word-mirror {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+.manuscript-body:has(> .ink-word-preview) > .manuscript-input {
+  visibility: hidden;
+}
+.manuscript-body .ink-word-preview {
+  overflow: auto;
+  pointer-events: auto;
+  user-select: text;
+  color: var(--ink-soft);
+}
+.ink-word-target {
+  background: var(--rust-wash);
+  border-radius: 3px;
+}
+.manuscript .ink-words-masked {
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  caret-color: transparent;
+}
+.ink-words-masked::selection {
+  background: transparent;
+  color: transparent;
+}
+.ink-pet-away > :is(.writing-pet-launcher, .ink-scenery) {
+  visibility: hidden;
+}
+.writing-pet-modes:has(:nth-child(3)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ink-edit-choices {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 8px;
+}
+.ink-edit-choices select,
+.ink-edit-review textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font: 13px/1.6 var(--font-sans);
+  background: var(--card-2);
+  padding: 7px 9px;
+  border-radius: 9px;
+}
+.ink-edit-review textarea {
+  resize: vertical;
+}
+.ink-edit-review {
+  display: grid;
+  gap: 9px;
+  padding: 15px;
+  font-size: 13px;
+}
+.ink-edit-review details p {
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.ink-edit-review summary {
+  cursor: pointer;
+  color: var(--rust-dark);
+}
+.ink-edit-review > div,
+.ink-edit-progress,
+.ink-edit-receipt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ink-edit-receipt,
+.ink-edit-progress {
+  padding: 10px 15px;
+  font-size: 12px;
+  color: var(--ink);
+  justify-content: space-between;
+}
+.ink-edit-progress {
+  border-radius: 16px;
+  background: var(--card);
+  pointer-events: auto;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--line);
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 111;
+}
+.writing-pet .ink-edit-review button,
+.ink-edit-progress button,
+.ink-edit-receipt button {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--studio-panel);
+  color: var(--ink);
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.writing-pet .ink-edit-progress button.primary,
+.writing-pet .ink-edit-review button.primary {
+  color: var(--studio-action);
+  background: var(--accent-grad);
+  border-color: transparent;
+}
+.ink-edit-receipt {
+  background: var(--rust-wash);
+}
+.ink-edit-progress button:hover,
+.ink-edit-review button:hover,
+.ink-edit-receipt button:hover {
+  border-color: var(--rust);
+}
+.writing-pet .writing-pet-mic {
+  touch-action: none;
+  user-select: none;
+}
+
+.writing-pet-form .ink-voice-settings {
+  justify-self: start;
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+  background: none;
+  color: var(--rust-dark);
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.writing-pet-form textarea[readonly] {
+  box-shadow: inset 3px 0 var(--rust);
+}

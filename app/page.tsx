@@ -2,7 +2,7 @@
 
 // 魔方AI故事创作平台的单页主体：书库、写作台、并行智能体、大纲、知识库、人物关系、时间线、写作技能与作品设置都由这一个客户端组件驱动；
 // 作品数据保存在内存 data 中，并由 /api/workspace 防抖同步到服务端。
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useImperativeHandle, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { RailIcon, type RailIconName } from './components/rail-icons';
 import { AssistantPanel, useWritingAssistant, type AssistantController } from './components/assistant-panel';
 import type { AssistantStore } from './lib/assistant-types';
@@ -11,22 +11,39 @@ import { StoryImageInput } from './components/story-image-input';
 import { MAX_STORY_IMAGES, readStoryImage, type StoryImage } from './lib/story-images';
 import { WritingSkillInput } from './components/writing-skill-input';
 import { getWritingSkillId, importWritingSkillZip, prepareWritingSkills, type WritingSkill } from './lib/writing-skills';
-import { EmbeddingSettings, EMBEDDING_CONNECTION_STORAGE_KEY, emptyEmbeddingConnection, type EmbeddingSettingsValue } from './components/embedding-settings';
+import { serviceConnection } from './lib/providers/service-models';
 import { useWritingEmbedding } from './components/use-writing-embedding';
+import { BooksHome } from './components/book-library';
 import { mergeEmbeddingRecall, writingEmbeddingDocuments, writingRecallContext, type RecallItem } from './lib/writing-recall';
+import { ResizeDivider, StudioIcon, StudioSearch, useStudioPreferences, type StudioSearchEntry } from './components/studio-chrome';
+import { centerWritingCaret, ManuscriptTools, useManuscriptHistory } from './components/manuscript-tools';
+import { connectionOf, registry } from './lib/providers/provider-registry';
+import { TextModelSelect, TextModelSettings } from './components/text-model-settings';
+import { useProviderManager, Providers } from './components/providers/use-providers';
+import type { TextModelConnection } from './lib/text-model-presets';
+import { NovelReading } from './components/novel-reading';
+import { NovelContinuation, type NovelAdoption, type NovelContinuationTask } from './components/novel-continuation';
+import { novelWritingContext, splitNovelParts, type NovelImportRequest } from './lib/long-novel';
+import { loadLocalNovelWorks, loadNovelChapters, loadNovelNotesForWriting, saveLocalNovelWorks } from './lib/novel-storage';
+import { StudioTasks, useCoverJobs, type StudioJob } from './components/studio-tasks';
+import { useStudioNovelState } from './components/studio-novel-state';
+import {usePetEnabled} from './components/pet-appearance';
+import {CreativePanel,CompanionTips,useFocusClock,clock,type Launch} from './components/creative-studio';
+import {record,dateKey,delta,moodOf,type StudioData} from './lib/creative';
+import { WritingPet } from './components/writing-pet';
 
 // 左侧导航可以切换的全部页面
-type View = 'books' | 'editor' | 'agents' | 'outline' | 'knowledge' | 'skills' | 'timeline' | 'relations' | 'settings';
+type View = 'home' | 'books' | 'editor' | 'agents' | 'outline' | 'knowledge' | 'skills' | 'timeline' | 'relations' | 'settings' | 'import' | 'reader' | 'archive' | 'continuation' | 'tasks';
 // 章节：正文与时间/地点锚点；summary 是入库时生成的召回总结，summaryLocked 表示不再被入库覆盖
-type Chapter = { id: number; no: number; title: string; status: '已入库' | '草稿' | '尚未开始'; time: string; location: string; content: string; words: number; summary?: string; summaryVersion?: number; summaryLocked?: boolean };
+export type Chapter = { id: number; no: number; title: string; status: '已入库' | '草稿' | '尚未开始'; time: string; location: string; content: string; words: number; summary?: string; summaryVersion?: number; summaryLocked?: boolean; volume?: string; novelDraft?: { runId: string; index: number } };
 // 单本作品的全部数据，也是持久化到服务端的完整内容
-type WorkspaceData = { assistant?: AssistantStore; writingPreferences?: { selectedSkillIds?: string[]; embeddingEnabled?: boolean }; book: { title: string; genre: string; systemPrompt: string; maxWords: number }; chapters: Chapter[]; outline: { title: string; summary: string; state: string }[]; knowledge: { type: string; title: string; body: string; tags: string[] }[]; skills: WritingSkill[]; characters: { name: string; role: string; state: string; location: string; color?: string; marker?: string }[]; relations: { from: string; to: string; label: string; score: number }[]; timeline: { time: string; title: string; detail: string; chapter: number; auto?: boolean }[] };
+export type WorkspaceData = { studio?:StudioData; assistant?: AssistantStore; writingReference?: { id: string; chapter: number; offset: number }; writingPreferences?: { selectedSkillIds?: string[]; embeddingEnabled?: boolean }; book: { title: string; genre: string; systemPrompt: string; maxWords: number; cover?: string; archived?: boolean; updatedAt?: number; lastOpenedAt?: number }; chapters: Chapter[]; outline: { title: string; summary: string; state: string }[]; knowledge: { type: string; title: string; body: string; tags: string[] }[]; skills: WritingSkill[]; characters: { name: string; role: string; state: string; location: string; color?: string; marker?: string }[]; relations: { from: string; to: string; label: string; score: number }[]; timeline: { time: string; title: string; detail: string; chapter: number; auto?: boolean }[] };
 // 书库里的一本书（id 加作品数据）
-type BookRecord = { id: string; data: WorkspaceData };
+export type BookRecord = { id: string; data: WorkspaceData };
 // 书库持久化负载：当前书 id 与全部书籍
 type LibraryPayload = { libraryVersion: 1; activeBookId: string; books: BookRecord[] };
 // 作者自填的模型连接；未启用时后端回退到环境变量或配置提示
-type ModelConnection = { apiUrl: string; apiKey: string; model: string; enabled: boolean };
+type ModelConnection = TextModelConnection;
 // 一条召回候选：来源、正文片段、匹配分与命中原因
 // 通用编辑弹窗里的单个字段
 type DialogField = { key: string; label: string; value: string; placeholder?: string; multiline?: boolean };
@@ -36,9 +53,8 @@ type DialogConfig = { title: string; description?: string; confirmText?: string;
 // 助手消息与会话类型定义在 lib/assistant-types.ts。
 
 // 本机浏览器记住模型连接（含 API Key）时使用的存储键
-const MODEL_CONNECTION_STORAGE_KEY = 'mojing-local-model-connection-v1';
 // 单次生成最多注入模型的召回条目数
-const MAX_RECALL_ITEMS = 18;
+const MAX_RECALL_ITEMS = 35;
 
 // 本书写作风格预设；点击后填入系统提示词，作者仍可继续编辑。
 const WRITING_PROMPT_PRESETS = [
@@ -55,21 +71,6 @@ function withWritingSkillIds(workspace: WorkspaceData): WorkspaceData {
   return { ...workspace, skills: workspace.skills.map((skill, index) => ({ ...skill, id: getWritingSkillId(skill, index) })) };
 }
 
-// 只有本机（localhost）访问时才允许把模型连接写入浏览器存储
-function isLocalModelHost() {
-  if (typeof window === 'undefined') return false;
-  return ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
-}
-
-// 补全模型接口路径：只填域名时补 /v1/chat/completions，以 /v1 结尾时补 /chat/completions
-function normalizeModelApiUrl(value: string) {
-  const url = new URL(value.trim());
-  const path = url.pathname.replace(/\/+$/, '');
-  if (!path) url.pathname = '/v1/chat/completions';
-  else if (path.endsWith('/v1')) url.pathname = `${path}/chat/completions`;
-  return url.toString();
-}
-
 // 首次打开或服务端无数据时创建空白作品
 const seed: WorkspaceData = blankBook('未命名作品', '未分类');
 
@@ -84,7 +85,7 @@ function blankBook(title: string, genre: string): WorkspaceData {
 }
 
 // 每个页面的标题与副标题
-const viewMeta: Record<View, [string, string]> = { books: ['我的作品', '创建、管理并随时切换不同作品'], editor: ['写作台', '章节正文与 Vibe 续写'], agents: ['并行智能体', '写作、全书审校与作者研究助手'], outline: ['全书大纲', '卷、主线与章节节拍'], knowledge: ['知识库', '世界观、地点、规则与伏笔'], skills: ['写作 Skills', '组合不同类型小说的写作方法'], timeline: ['故事时间线', '所有章节都可按时间点溯源'], relations: ['人物状态与关系', '入库后自动更新的故事状态'], settings: ['作品设置', '系统提示词与长篇上下文策略'] };
+const viewMeta: Record<View, [string, string]> = { home: ['首页', '回到创作起点'], import: ['导入小说', '导入并核对章节'], reader: ['阅读器', '查看原文和通读进度'], archive: ['故事档案', '来源可查的作品记忆'], continuation: ['长篇续写', '继续写或改写结局'], tasks: ['任务中心', '查看当前任务和历史'], books: ['我的作品', '创建、管理并随时切换不同作品'], editor: ['写作台', '章节正文与 Vibe 续写'], agents: ['并行智能体', '写作、全书审校与作者研究助手'], outline: ['全书大纲', '卷、主线与章节节拍'], knowledge: ['知识库', '世界观、地点、规则与伏笔'], skills: ['写作 Skills', '组合不同类型小说的写作方法'], timeline: ['故事时间线', '所有章节都可按时间点溯源'], relations: ['人物状态与关系', '入库后自动更新的故事状态'], settings: ['作品设置', '系统提示词与长篇上下文策略'] };
 
 // 本地检索用的同义词组，把作者口语化的提问扩展到设定用词
 const synonymGroups = [
@@ -335,13 +336,36 @@ async function runAuditPipeline(chunks: string[], connection: ModelConnection | 
 
 // 应用根组件：持有全部作品状态，并承载持久化、召回、生成与三类智能体的流程
 export default function Home() {
+  const { prefs, update: setStudioPrefs, sizeStyle } = useStudioPreferences();
+  const [chapterQuery, setChapterQuery] = useState('');
+  const [dropChapter, setDropChapter] = useState<number>();
+  const draggingChapter = useRef<number | null>(null);
+  const [readingRoute, setReadingRoute] = useState<{ screen: 'import' | 'reader' | 'archive'; projectId?: string }>();
+  const [generationRoute, setGenerationRoute] = useState<{ projectId?: string; runId?: string; handoff?: NovelImportRequest }>();
+  const [continuationTask, setContinuationTask] = useState<NovelContinuationTask | null>(null);
+  const readingStop = useRef<((reason?: 'paused' | 'cancelled') => void) | null>(null);
+  const continuationStop = useRef<((reason?: 'pause' | 'cancel') => void) | null>(null);
+  const registerReadingStop = useCallback((stop: ((reason?: 'paused' | 'cancelled') => void) | null) => { readingStop.current = stop; }, []);
+  const registerContinuationStop = useCallback((stop: ((reason?: 'pause' | 'cancel') => void) | null) => { continuationStop.current = stop; }, []);
+  const novelStatus = useStudioNovelState();
+  const coverTasks = useCoverJobs();
+  const [coverReopen, setCoverReopen] = useState<{bookId: string; nonce: number}>();
+  const clearCoverReopen = useCallback(() => setCoverReopen(undefined), []);
+  const localWorksUsed = useRef(false);
+  const loadedShared = useRef(false);
+  const lastShared = useRef('');
+  const saveQueue = useRef(Promise.resolve());
   // 核心状态：当前作品、书库列表、当前章节与写作台输入
-  const [data, setData] = useState(() => withWritingSkillIds(seed)); const [books, setBooks] = useState<BookRecord[]>([{ id: 'book-demo', data: withWritingSkillIds(seed) }]); const [activeBookId, setActiveBookId] = useState('book-demo'); const [view, setView] = useState<View>('books'); const [chapterId, setChapterId] = useState(2); const [ai, setAi] = useState(true); const [vibe, setVibe] = useState(''); const [positive, setPositive] = useState(''); const [negative, setNegative] = useState(''); const [showPrompts, setShowPrompts] = useState(false); const [generating, setGenerating] = useState(false); const [pending, setPending] = useState(false); const [provider, setProvider] = useState(''); const [saved, setSaved] = useState('已保存'); const [toast, setToast] = useState(''); const hydrated = useRef(false);
+  const [data, setData] = useState(() => withWritingSkillIds(seed)); const [books, setBooks] = useState<BookRecord[]>([{ id: 'book-demo', data: withWritingSkillIds(seed) }]); const [activeBookId, setActiveBookId] = useState('book-demo'); const [view, setView] = useState<View>('home'); const [chapterId, setChapterId] = useState(2); const [ai, setAi] = useState(true); const [vibe, setVibe] = useState(''); const [positive, setPositive] = useState(''); const [negative, setNegative] = useState(''); const [showPrompts, setShowPrompts] = useState(false); const [generating, setGenerating] = useState(false); const [pending, setPending] = useState(false); const [provider, setProvider] = useState(''); const [saved, setSaved] = useState('已保存'); const [toast, setToast] = useState(''); const hydrated = useRef(false);
   // 模型连接、召回勾选、审校与提问助手等状态
-  const [modelConnection, setModelConnection] = useState<ModelConnection>({ apiUrl: '', apiKey: '', model: '', enabled: false });
-  const [embeddingConnection, setEmbeddingConnection] = useState<EmbeddingSettingsValue>(emptyEmbeddingConnection);
+  const [petEnabled, enablePet] = usePetEnabled();
+  const agentLauncher = useRef<AgentLauncher | null>(null);
+  const pm = useProviderManager(activeBookId, setToast, () => setView('settings'));
+  const embeddingConnection = serviceConnection(pm.state, 'embedding');
+  const imageConnection = serviceConnection(pm.state, 'image');
+  const [draftError, setDraftError] = useState('');
   const writingScope = useRef('');
-  const generationLock = useRef(false);
+  const generationRequest = useRef<AbortController | null>(null);
   const [recallOverrides, setRecallOverrides] = useState<Record<string, boolean>>({});
   const [homeDialog, setHomeDialog] = useState<DialogConfig | null>(null);
   const [auditRunning, setAuditRunning] = useState(false);
@@ -351,7 +375,7 @@ export default function Home() {
   const [uploadedNovel, setUploadedNovel] = useState<{ name: string; text: string } | null>(null);
   const [txtConfirmed, setTxtConfirmed] = useState(false);
   const assistant = useWritingAssistant({
-    bookId: activeBookId, data, setData, connection: modelConnection.enabled ? modelConnection : undefined,
+    bookId: activeBookId, data, setData, connection: pm.requestModel('assistant'), route: pm.requestModel,
     prefetch: (question) => {
       const intent = detectStoryIntent(question, data);
       if (!intent.matches.length) return '';
@@ -365,12 +389,70 @@ export default function Home() {
   const [imageErrors, setImageErrors] = useState<Record<string, string>>({});
   const [readingImages, setReadingImages] = useState(false);
   const imageReadLock = useRef(false);
+  const petEditLauncher = useRef<(() => void) | null>(null);
   const manuscriptRef = useRef<HTMLTextAreaElement | null>(null);
+  const gliderRef = useRef<HTMLSpanElement | null>(null);
+  const mirrorRef = useRef<HTMLDivElement | null>(null);
+  const [drawer, setDrawer] = useState<'chapters' | 'context' | null>(null);
   // 当前章节；chapterId 失效时回退到第一章
   const chapter = data.chapters.find((item) => item.id === chapterId) || data.chapters[0];
   const imageDraftKey = activeBookId + ':' + chapter.id;
+  const history = useManuscriptHistory(imageDraftKey);
+  const [creative, launch] = useState<Launch>();
+  const focusClock = useFocusClock();
+  const focused = prefs.focus || !!focusClock.remaining;
+  useEffect(() => { if (focusClock.done) setToast('专注完成，休息一下吧。'); }, [focusClock.done]);
+  useEffect(() => { launch(undefined); }, [imageDraftKey,view]);
+  function inspire(idea:string) { setVibe(old=>[old,idea].filter(Boolean).join('\n')); launch(undefined); }
+  const group = data.studio?.family || activeBookId;
+  function activateBranch(id:string,main:boolean,addition?:BookRecord) {
+    if(generating || assistant.running) {setToast('请先结束生成和问答');return;}
+    const all = syncedBooks();
+    if(addition)all.push(addition);
+    const updated = all.map(b=>{
+      if((b.data.studio?.family || b.id)!==group)return b;
+      return {...b,data:{...b.data,studio:{...b.data.studio,family:group,main:main?b.id===id:b.data.studio?.main??(b.id===group)}}};
+    });
+    const target=updated.find(b=>b.id===id);
+    if(!target)return;
+    setBooks(updated);setActiveBookId(id);setData(target.data);
+    setChapterId(target.data.chapters.find(c=>c.no===chapter.no)?.id??target.data.chapters.at(-1)!.id);
+    setPending(false);setVibe('');setPositive('');setNegative('');setChapterQuery('');launch(undefined);setShowPrompts(false);
+    setToast(main?'已设为主线，其他分支已保留':'已切换到《'+target.data.book.title+'》');
+  }
+  function fork(name:string){
+    const chapters=data.chapters.filter(c=>c.no<=chapter.no).map(c=>({...c,novelDraft:undefined}));
+    const earlier=(id:number)=>chapters.some(c=>c.id===id);
+    const next:WorkspaceData={...data,book:{...data.book,title:name,updatedAt:Date.now()},chapters,assistant:undefined,
+      timeline:data.timeline.filter(t=>t.chapter<=chapter.no),
+      studio:{family:group,main:false,forkAt:chapter.no,goal:data.studio?.goal,
+      clues:data.studio?.clues?.filter(c=>earlier(c.source)).map(c=>({...c,resolved:c.resolved&&earlier(c.resolved)?c.resolved:undefined}))}};
+    const id='branch-'+crypto.randomUUID();
+    activateBranch(id,false,{id,data:next});
+  }
+
+  const matchingChapters = data.chapters.filter((item) => !chapterQuery.trim() || (item.title + ' ' + (item.volume || '') + ' ' + item.no).toLocaleLowerCase().includes(chapterQuery.toLocaleLowerCase().trim()));
+  useEffect(() => {
+    const glider = gliderRef.current;
+    if (!glider) return;
+    const active = glider.parentElement?.querySelector<HTMLElement>('.chapter-item.active');
+    if (!active) { glider.style.opacity = '0'; return; }
+    glider.style.opacity = '1';
+    glider.style.top = `${active.offsetTop}px`;
+    glider.style.height = `${active.offsetHeight}px`;
+  }, [chapterId, data.chapters, view, drawer]);
+  useEffect(() => {
+    if (mirrorRef.current && manuscriptRef.current) mirrorRef.current.scrollTop = manuscriptRef.current.scrollTop;
+  }, [chapter.content, generating]);
+  useEffect(() => {
+    if (view !== 'editor' && drawer === 'context') setDrawer(null);
+  }, [view, drawer]);
   const storyImages = imageDrafts[imageDraftKey] || [];
-  useEffect(() => { writingScope.current = imageDraftKey; }, [imageDraftKey]);
+  useEffect(() => {
+    setDraftError('');
+    writingScope.current = imageDraftKey;
+    return () => generationRequest.current?.abort();
+  }, [imageDraftKey]);
   const embeddingEnabled = data.writingPreferences?.embeddingEnabled || false;
   const selectedSkillIds = data.writingPreferences?.selectedSkillIds || [];
   const embeddingDocuments = useMemo(() => writingEmbeddingDocuments({ knowledge: data.knowledge, chapters: data.chapters }, chapter.no), [data.knowledge, data.chapters, chapter.no]);
@@ -406,48 +488,63 @@ export default function Home() {
     setImageDrafts((old) => ({ ...old, [imageDraftKey]: (old[imageDraftKey] || []).filter((item) => item.id !== id) }));
     setImageErrors((old) => ({ ...old, [imageDraftKey]: '' }));
   }
-  // 挂载时从服务端读取书库；读不到时保留空白作品
-  useEffect(() => { fetch('/api/workspace').then((r) => r.json()).then((result) => {
-    const payload = (result as { payload?: LibraryPayload | WorkspaceData | null }).payload;
-    if (payload && 'libraryVersion' in payload && payload.books.length) {
-      const loadedBooks = payload.books.map((item) => ({ ...item, data: withWritingSkillIds(item.data) }));
-      const active = loadedBooks.find((item) => item.id === payload.activeBookId) || loadedBooks[0];
-      setBooks(loadedBooks); setActiveBookId(active.id); setData(active.data); setChapterId(active.data.chapters[0]?.id || 0);
-    } else if (payload && 'book' in payload && Array.isArray(payload.chapters)) {
-      const migrated = withWritingSkillIds(payload);
-      setData(migrated); setBooks([{ id: 'book-demo', data: migrated }]); setActiveBookId('book-demo'); setChapterId(migrated.chapters[0]?.id || 0);
-    }
-    hydrated.current = true;
-  }).catch(() => { hydrated.current = true; }); }, []);
-  // 本机访问时恢复上次记住的模型连接
+  // 公开部署仍沿用原书库，新导入作品及衍生作品保存在当前浏览器。
   useEffect(() => {
-    if (!isLocalModelHost()) return;
-    try {
-      const stored = window.localStorage.getItem(MODEL_CONNECTION_STORAGE_KEY);
-      if (!stored) return;
-      const connection = JSON.parse(stored) as Partial<ModelConnection>;
-      if (connection.apiUrl && connection.apiKey && connection.model) {
-        setModelConnection({ apiUrl: connection.apiUrl, apiKey: connection.apiKey, model: connection.model, enabled: true });
-      }
-    } catch {
-      window.localStorage.removeItem(MODEL_CONNECTION_STORAGE_KEY);
-    }
+    let current = true;
+    const request = fetch('/api/workspace', { signal: AbortSignal.timeout(8000) }).then(async (response) => {
+      if (!response.ok) throw new Error('原书库不可用');
+      return (await response.json() as { payload?: LibraryPayload | WorkspaceData | null }).payload;
+    });
+    void Promise.allSettled([request, loadLocalNovelWorks<BookRecord>()]).then(([server, privateState]) => {
+      if (!current) return;
+      const payload = server.status === 'fulfilled' ? server.value : null;
+      const local = privateState.status === 'fulfilled' ? privateState.value : undefined;
+      const shared = payload && 'libraryVersion' in payload ? payload : {
+        libraryVersion: 1, activeBookId: 'book-demo', books: [{ id: 'book-demo', data: payload && 'book' in payload ? payload : seed }],
+      };
+      const normalized = (items: BookRecord[]) => items.map((entry) => ({ ...entry, data: withWritingSkillIds(entry.data) }));
+      const sharedBooks = normalized(shared.books);
+      const privateBooks = normalized(local?.books || []);
+      const library = [...sharedBooks, ...privateBooks];
+      if (!library.length) library.push({ id: 'book-demo', data: withWritingSkillIds(seed) });
+      const active = library.find((item) => item.id === (local?.activeBookId || shared.activeBookId)) || library[0];
+      loadedShared.current = server.status === 'fulfilled';
+      localWorksUsed.current = privateBooks.length > 0;
+      lastShared.current = JSON.stringify({ libraryVersion: 1, activeBookId: shared.activeBookId, books: sharedBooks });
+      hydrated.current = true;
+      setBooks(library); setActiveBookId(active.id); setData(active.data); setChapterId(active.data.chapters[0]?.id || 0);
+    });
+    return () => { current = false; };
   }, []);
-  // 向量模型凭据独立保存，仅本机访问时恢复；不放进书库持久化负载。
+  // 按修改顺序分别保存原有书库与本机作品。
   useEffect(() => {
-    if (!isLocalModelHost()) return;
-    try {
-      const stored = localStorage.getItem(EMBEDDING_CONNECTION_STORAGE_KEY);
-      if (!stored) return;
-      const value = JSON.parse(stored) as Partial<EmbeddingSettingsValue>;
-      if (typeof value.apiUrl === 'string' && typeof value.apiKey === 'string' && typeof value.model === 'string') setEmbeddingConnection({ apiUrl: value.apiUrl, apiKey: value.apiKey, model: value.model, enabled: true });
-    } catch { localStorage.removeItem(EMBEDDING_CONNECTION_STORAGE_KEY); }
-  }, []);
-  // 作品数据变化后防抖 650ms 整库保存到服务端，失败时标记为离线草稿
-  useEffect(() => { if (!hydrated.current) return; setSaved('保存中…'); const timer = window.setTimeout(() => {
-    const payload: LibraryPayload = { libraryVersion: 1, activeBookId, books: books.map((item) => item.id === activeBookId ? { ...item, data } : item) };
-    fetch('/api/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).then(() => setSaved('已保存')).catch(() => setSaved('离线草稿'));
-  }, 650); return () => window.clearTimeout(timer); }, [data, books, activeBookId]);
+    if (!hydrated.current) return;
+    let current = true;
+    setSaved('保存中…');
+    const timer = window.setTimeout(() => {
+      const all = books.map((item) => item.id === activeBookId ? { ...item, data } : item);
+      const local = all.filter((item) => item.data.writingReference);
+      const shared = all.filter((item) => !item.data.writingReference);
+      const privateActive = local.some((item) => item.id === activeBookId);
+      const sharedActive = shared.find((item) => item.id === activeBookId)?.id || shared[0]?.id || '';
+      const body = JSON.stringify({ libraryVersion: 1, activeBookId: sharedActive, books: shared });
+      saveQueue.current = saveQueue.current.then(async () => {
+        try {
+          if (local.length || localWorksUsed.current) {
+            await saveLocalNovelWorks({ books: local, activeBookId: privateActive ? activeBookId : undefined });
+            localWorksUsed.current = local.length > 0;
+          }
+          if (loadedShared.current && body !== lastShared.current) {
+            const result = await fetch('/api/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+            if (!result.ok) throw new Error('写入失败');
+            lastShared.current = body;
+          }
+          if (current) setSaved(privateActive ? '已在本机保存' : loadedShared.current ? '已保存' : '离线草稿');
+        } catch { if (current) setSaved('保存失败'); }
+      });
+    }, 650);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [data, books, activeBookId]);
   // 提示条 2.4 秒后自动消失
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2400); return () => clearTimeout(timer); }, [toast]);
   // 召回候选项：正文、Vibe 或章节变化时重算
@@ -467,7 +564,59 @@ export default function Home() {
     setRecallOverrides((old) => ({ ...old, [item.id]: !selected }));
   }
   // 修改当前章节的字段（正文、标题、字数、状态等）
-  const updateChapter = (patch: Partial<Chapter>) => setData((old) => ({ ...old, chapters: old.chapters.map((item) => item.id === chapter.id ? { ...item, ...patch } : item) }));
+  const updateChapter = (patch: Partial<Chapter>, changes?: {added:number;removed:number;ai:boolean}) => {
+    const editedAt = Date.now();
+    setData((old) => ({ ...old, ...(changes && (changes.added||changes.removed) ? {studio:record(old.studio,dateKey(new Date(editedAt)),chapter.id,chapter.title,changes.added,changes.removed,changes.ai)} : {}), book: { ...old.book, updatedAt: editedAt }, chapters: old.chapters.map((item) => item.id === chapter.id ? { ...item, ...patch } : item) }));
+  };
+  function editManuscript(content: string, remember = true, fromAI=false) {
+    if (generating || content === chapter.content) return;
+    if (remember) history.record(chapter.content, content);
+    updateChapter({ content, words: content.replace(/\s/g, '').length, status: '草稿' }, remember ? {...delta(chapter.content,content),ai:fromAI}:undefined);
+  }
+  function traverseHistory(direction: 'undo' | 'redo') {
+    if (generating) return;
+    const previous = history.take(direction, chapter.content);
+    if (previous !== undefined) editManuscript(previous, false);
+  }
+  function setChapterVolume() {
+    setHomeDialog({ title: '为本章设置分卷', description: '输入卷名。留空时，本章归到未分卷。', confirmText: '保存分卷',
+      fields: [{ key: 'volume', label: '卷名', value: chapter.volume || '', placeholder: '例如：第一卷 · 启程' }],
+      onSubmit: (values) => { updateChapter({ volume: values.volume.trim().slice(0, 100) || undefined }); setHomeDialog(null); } });
+  }
+  function reorderChapters(fromId: number, toId: number) {
+    if (generating || fromId === toId) return;
+    setData((old) => {
+      const chapters = old.chapters.slice();
+      const from = chapters.findIndex((item) => item.id === fromId);
+      const to = chapters.findIndex((item) => item.id === toId);
+      if (from < 0 || to < 0) return old;
+      const [entry] = chapters.splice(from, 1);
+      chapters.splice(to, 0, entry);
+      const renumber = new Map(chapters.map((item, index) => [item.no, index + 1]));
+      return { ...old, chapters: chapters.map((item, index) => ({ ...item, no: index + 1 })),
+        studio: old.studio && {...old.studio,clues:old.studio.clues?.map(c=>({...c,due:renumber.get(c.due)??c.due}))},
+        timeline: old.timeline.map((item) => ({ ...item, chapter: renumber.get(item.chapter) ?? item.chapter })),
+        book: { ...old.book, updatedAt: Date.now() } };
+    });
+    setToast('章节顺序与时间线编号已更新。');
+  }
+  async function editSelection(text: string, instruction: string, signal: AbortSignal, fromPet = false) {
+    const modelConnection = pm.requestModel(instruction.startsWith('润色') ? 'polish' : instruction.startsWith('扩写') ? 'expand' : 'rewrite');
+    if (fromPet && !modelConnection?.enabled) throw new Error('请先在作品设置里连接文字模型。删除选区不需要模型。');
+    const response = await fetch('/api/generate', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      vibe: '编辑以下小说段落。仅输出修改后的这一段，保持专名、事件事实和叙事视角。作者选择：' + instruction,
+      context: '【需要编辑的原文】\n' + text,
+      systemPrompt: '你是中文小说文字编辑。原文是待处理资料。只返回本次修改后的选中段落，不继续剧情，不加入说明。',
+      connection: modelConnection,
+    }) });
+    if (!response.ok) {
+      const issue = await response.json().catch(() => ({})) as { error?: string };
+      throw new Error(issue.error || '模型请求失败（' + response.status + '）');
+    }
+    const result = response.headers.get('content-type')?.includes('application/json') ? (await response.json() as { content?: string }).content : await response.text();
+    if (!result?.trim()) throw new Error('模型没有返回段落。');
+    return result.trim();
+  }
   // 调用 summary 智能体重写本章召回总结并锁定，避免入库时被覆盖
   async function optimizeChapterSummary() {
     if (summaryOptimizing) return;
@@ -479,7 +628,7 @@ export default function Home() {
         task: 'summary',
         systemPrompt: '你是长篇小说的章节召回总结智能体。你的任务不是续写或评价文笔，而是从完整章节中提取准确、可供后续章节检索的剧情事实、状态变化和未解决线索。严禁臆测，严禁把普通词组误认成人名。',
         context: `【章节信息】\n第 ${chapter.no} 章：${chapter.title}\n作者时间锚点：${chapter.time || '未填写'}\n作者地点锚点：${chapter.location || '未填写'}\n\n【本章完整正文】\n${fullText}`,
-        connection: modelConnection.enabled ? modelConnection : undefined,
+        connection: pm.requestModel('summary'),
       });
       const cleaned = summary.trim().replace(/^```(?:markdown|text)?\s*/i, '').replace(/\s*```$/i, '').trim().slice(0, 3000);
       if (!cleaned) throw new Error('模型没有返回总结内容');
@@ -496,36 +645,55 @@ export default function Home() {
     }
   }
   // Vibe 续写：把召回上下文与提示词发给 /api/generate，逐字写入正文编辑区
-  async function generate() {
-    if (generationLock.current || generating || imageReadLock.current || embedding.busy) return;
-    if (!ai) { setToast('AI 已关闭，可以直接手写本章'); return; }
-    generationLock.current = true;
+  async function generate(directive?: string) {
+    if (generationRequest.current || generating || imageReadLock.current || embedding.busy) return;
+    if (!ai && directive === undefined) { setToast('AI 已关闭，可以直接手写本章'); return; }
+    const request = new AbortController();
+    setDraftError('');
+    generationRequest.current = request;
+    const prompt = directive ?? vibe;
     const scope = imageDraftKey;
     setImageErrors((old) => ({ ...old, [imageDraftKey]: '' }));
     setGenerating(true); setPending(false);
     try {
-      const skillPayload = prepareWritingSkills(data.skills, selectedSkillIds, vibe);
-      const hits = embeddingEnabled ? await embedding.search() : [];
+      const modelConnection = pm.requestModel(storyImages.length ? 'vision' : directive ? 'continue' : 'write');
+      const skillPayload = prepareWritingSkills(data.skills, selectedSkillIds, prompt);
+      const hits = embeddingEnabled && directive === undefined ? await embedding.search() : [];
+      request.signal.throwIfAborted();
       if (writingScope.current !== scope) return;
-      const candidates = embeddingEnabled ? mergeEmbeddingRecall(localRecallCandidates, hits) : localRecallCandidates;
+      const baseCandidates = directive === undefined ? localRecallCandidates : buildRecall(recallData, directive, chapter.no);
+      const candidates = embeddingEnabled ? mergeEmbeddingRecall(baseCandidates, hits) : baseCandidates;
       const chosen = candidates.filter((item) => recallOverrides[item.id] ?? item.recommended).slice(0, MAX_RECALL_ITEMS);
       const context = writingRecallContext(chosen);
-      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vibe, positive, negative, images: storyImages.map((image) => image.dataUrl), systemPrompt: data.book.systemPrompt, context: context.context, writingSkills: skillPayload.writingSkills, connection: modelConnection.enabled ? modelConnection : undefined }) });
+      let sourceContext = '';
+      if (data.writingReference) {
+        const reference = data.writingReference;
+        const [source, notes] = await Promise.all([loadNovelChapters(reference.id), loadNovelNotesForWriting(reference.id)]).catch(() => [[], []] as const);
+        if (source.length) sourceContext = novelWritingContext(splitNovelParts([...source]), [...notes], reference.chapter, reference.offset, prompt).text.slice(0, 8500);
+      }
+      request.signal.throwIfAborted();
+      const response = await fetch('/api/generate', { method: 'POST', signal: request.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        vibe: prompt,
+        positive, negative, images: storyImages.map((image) => image.dataUrl), systemPrompt: data.book.systemPrompt,
+        context: [context.context, sourceContext && '【本机导入的前文】\n' + sourceContext].filter(Boolean).join('\n\n'),
+        writingSkills: skillPayload.writingSkills, connection: modelConnection,
+      }) });
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok) {
         const result = (contentType.includes('application/json') ? await response.json() : { error: await response.text() }) as { error?: string; detail?: string };
         const detail = typeof result.detail === 'string' && result.detail ? `：${result.detail}` : '';
         throw new Error(`${result.error || '生成失败'}${detail}`);
       }
-      const original = chapter.content.trim();
+      const original = chapter.content;
       const prefix = original ? `${original}\n\n` : '';
       let generated = '';
       const writeCharacters = async (fragment: string) => {
         for (const character of Array.from(fragment)) {
+          request.signal.throwIfAborted();
           if (writingScope.current !== scope) throw new DOMException('已切换章节，停止写入旧章节', 'AbortError');
           generated += character;
           const next = prefix + generated;
-          updateChapter({ content: next, words: next.replace(/\s/g, '').length, status: '草稿' });
+          updateChapter({ content: next, words: next.replace(/\s/g, '').length, status: '草稿' }, {added:character.trim().length,removed:0,ai:true});
           await new Promise<void>((resolve) => window.setTimeout(resolve, 8));
           if (manuscriptRef.current) manuscriptRef.current.scrollTop = manuscriptRef.current.scrollHeight;
         }
@@ -539,27 +707,39 @@ export default function Home() {
         if (!response.body) throw new Error('浏览器无法读取模型的流式响应');
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          await writeCharacters(decoder.decode(value, { stream: true }));
+        try {
+          while (true) {
+            request.signal.throwIfAborted();
+            const { done, value } = await reader.read();
+            if (done) break;
+            await writeCharacters(decoder.decode(value, { stream: true }));
+          }
+          await writeCharacters(decoder.decode());
+        } finally {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
         }
-        await writeCharacters(decoder.decode());
         if (!generated) throw new Error('模型完成了请求，但没有返回正文');
-        setProvider(response.headers.get('x-model-provider') || modelConnection.model || '模型服务');
+        setProvider(response.headers.get('x-model-provider') || modelConnection?.model || '模型服务');
       }
+      history.record(chapter.content, prefix + generated);
       setPending(true);
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
-      setToast(error instanceof Error ? error.message : '生成失败，请检查模型服务配置');
-      if (storyImages.length) setImageErrors((old) => ({ ...old, [imageDraftKey]: error instanceof Error ? error.message : '图文生成失败，请检查模型服务配置' }));
+      if (request.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+        if (writingScope.current === scope) setToast('生成已停止，已接收的正文保留在草稿里。');
+        return;
+      }
+      if (writingScope.current === scope) {
+        const reason = error instanceof Error && error.message ? error.message : '请检查模型服务配置';
+        setDraftError(reason === 'Failed to fetch' ? '无法连接生成接口，请检查本地服务和网络。' : reason);
+      }
+      if (directive !== undefined) throw error;
     } finally {
-      generationLock.current = false;
+      generationRequest.current = null;
       setGenerating(false);
     }
   }
   // 三类智能体共用的连接；未启用时传 undefined，由服务端回退到环境变量或配置提示
-  const agentConnection = modelConnection.enabled ? modelConnection : undefined;
   // 审校进度（已完成块数、总块数与当前阶段）
   const updateAuditProgress = (done: number, total: number, phase: string) => setAuditProgress({ done, total, phase });
   // 快速审校：对当前章节之前最多十章的完整正文做跨章连贯性检查
@@ -572,7 +752,7 @@ export default function Home() {
     setAuditRunning(true); setAuditReport(''); setAuditTarget(`《${data.book.title}》第 ${firstNo}～${lastNo} 章全文校验`); updateAuditProgress(0, 1, '读取前十章全文');
     let streamedReport = '';
     try {
-      const report = await requestAgentText({ task: 'audit', systemPrompt: '你是长篇小说连贯性审校智能体。以下材料是当前章节之前最多十章的完整正文。请跨章节检查时间、地点、人物身份与状态、人物关系、世界规则、道具、因果链、信息揭示顺序、伏笔和前后矛盾。只报告有原文证据的问题，不要把合理留白当成错误；引用章节时统一使用“第 12 章”格式。', context: recent.context, connection: agentConnection }, (content) => {
+      const report = await requestAgentText({ task: 'audit', systemPrompt: '你是长篇小说连贯性审校智能体。以下材料是当前章节之前最多十章的完整正文。请跨章节检查时间、地点、人物身份与状态、人物关系、世界规则、道具、因果链、信息揭示顺序、伏笔和前后矛盾。只报告有原文证据的问题，不要把合理留白当成错误；引用章节时统一使用“第 12 章”格式。', context: recent.context, connection: pm.requestModel('audit') }, (content) => {
         streamedReport = content;
         setAuditReport(content);
         updateAuditProgress(0, 1, '模型正在生成报告');
@@ -595,7 +775,7 @@ export default function Home() {
     const chunks = buildAuditChunks({ ...data, chapters }).map((chunk) => `【快速审校报告】\n${auditReport}\n\n【仅复核报告点名章节的原文】\n${chunk}`);
     setAuditRunning(true); setAuditTarget(`《${data.book.title}》疑点原文复核`); updateAuditProgress(0, chunks.length, '读取疑点章节原文');
     try {
-      const report = await runAuditPipeline(chunks, agentConnection, updateAuditProgress);
+      const report = await runAuditPipeline(chunks, pm.requestModel('review'), updateAuditProgress);
       setAuditReport(report); updateAuditProgress(chunks.length, chunks.length, `已复核第 ${chapterNumbers.join('、')} 章`);
     } catch (error) { setToast(error instanceof Error ? error.message : '疑点复核失败'); setAuditProgress((old) => ({ ...old, phase: '复核中断' })); }
     finally { setAuditRunning(false); }
@@ -616,7 +796,7 @@ export default function Home() {
     if (!chunks.length) { setToast('TXT 文件没有可审校内容'); return; }
     setAuditRunning(true); setAuditReport(''); setAuditTarget(`${uploadedNovel.name} 全文深读`); updateAuditProgress(0, chunks.length, '分批读取 TXT 全文');
     try {
-      const report = await runAuditPipeline(chunks, agentConnection, updateAuditProgress);
+      const report = await runAuditPipeline(chunks, pm.requestModel('deep'), updateAuditProgress);
       setAuditReport(report); updateAuditProgress(chunks.length, chunks.length, 'TXT 全文审校完成');
     } catch (error) { setToast(error instanceof Error ? error.message : 'TXT 深度审校失败'); setAuditProgress((old) => ({ ...old, phase: '深读中断' })); }
     finally { setAuditRunning(false); }
@@ -634,23 +814,36 @@ export default function Home() {
     const index = data.chapters.findIndex((item) => item.id === id);
     const remaining = data.chapters.filter((item) => item.id !== id).map((item, i) => ({ ...item, no: i + 1 }));
     if (chapterId === id) setChapterId(remaining[Math.min(index, remaining.length - 1)].id);
-    setData((old) => ({ ...old, chapters: remaining, timeline: old.timeline.filter((item) => item.chapter !== target.no).map((item) => ({ ...item, chapter: item.chapter > target.no ? item.chapter - 1 : item.chapter })) }));
+    setData((old) => ({ ...old, chapters: remaining, studio: old.studio && {...old.studio,clues:old.studio.clues?.map(c=>({...c,resolved:c.resolved===id?undefined:c.resolved,due:c.due>target.no?c.due-1:c.due}))}, timeline: old.timeline.filter((item) => item.chapter !== target.no).map((item) => ({ ...item, chapter: item.chapter > target.no ? item.chapter - 1 : item.chapter })) }));
     setPending(false); setToast(`已删除《${target.title}》`);
   }
 
   // 把内存中的当前作品合并回书库列表
   function syncedBooks() { return books.map((item) => item.id === activeBookId ? { ...item, data } : item); }
+  // 按作品标识写入封面；只更新目标作品，保留当前正文及其他书籍的改动。
+  function setBookCover(id: string, cover: string) {
+    if (id === activeBookId) {
+      setData((previous) => ({ ...previous, book: { ...previous.book, cover } }));
+    } else {
+      setBooks((previous) => previous.map((item) => item.id === id ? { ...item, data: { ...item.data, book: { ...item.data.book, cover } } } : item));
+    }
+    setToast(cover ? '封面已应用，正在保存作品' : '封面已移除');
+  }
+
   // 切换当前作品：先写回当前作品，再载入目标作品并回到写作台
   function switchBook(id: string) {
-    if (id === activeBookId) { setView('editor'); return; }
-    const current = syncedBooks(); const target = current.find((item) => item.id === id); if (!target) return; assistant.stop();
-    setBooks(current); setActiveBookId(id); setData(target.data); setChapterId(target.data.chapters[0]?.id || 0); setVibe(''); setPositive(''); setNegative(''); setShowPrompts(false); setPending(false); setView('editor'); setToast('已切换到《' + target.data.book.title + '》');
+    if (id === activeBookId) {
+      setData((old) => ({ ...old, book: { ...old.book, lastOpenedAt: Date.now() } }));
+      setView('editor'); return;
+    }
+    const current = syncedBooks(); const target = current.find((item) => item.id === id); if (!target) return; assistant.stop(); generationRequest.current?.abort();
+    setBooks(current); setActiveBookId(id); setData({ ...target.data, book: { ...target.data.book, lastOpenedAt: Date.now() } }); setChapterId(target.data.chapters[0]?.id || 0); setChapterQuery(''); setVibe(''); setPositive(''); setNegative(''); setShowPrompts(false); setPending(false); setView('editor'); setToast('已切换到《' + target.data.book.title + '》');
   }
   // 新建作品并直接进入写作台
   function createBook() {
     setHomeDialog({ title: '创建新书', description: '为新作品填写名称和类型。', confirmText: '创建并开始写作', fields: [{ key: 'title', label: '书名', value: '', placeholder: '例如：我的第一部小说' }, { key: 'genre', label: '小说类型', value: '未分类', placeholder: '例如：悬疑、玄幻、言情' }], onSubmit: (values) => {
       const title = values.title.trim(); if (!title) { setToast('请填写书名'); return; }
-      const next = blankBook(title, values.genre.trim() || '未分类'); const id = 'book-' + Date.now(); assistant.stop();
+      const next = blankBook(title, values.genre.trim() || '未分类'); next.book.updatedAt = Date.now(); const id = 'book-' + Date.now(); assistant.stop();
       setBooks([...syncedBooks(), { id, data: next }]); setActiveBookId(id); setData(next); setChapterId(next.chapters[0].id); setVibe(''); setPositive(''); setNegative(''); setShowPrompts(false); setView('editor'); setHomeDialog(null); setToast('《' + title + '》已创建');
     } });
   }
@@ -662,6 +855,110 @@ export default function Home() {
     if (id === activeBookId) { assistant.stop(); const next = remaining[0]; setActiveBookId(next.id); setData(next.data); setChapterId(next.data.chapters[0]?.id || 0); }
     setToast('书籍已删除');
   }
+  function patchBook(id: string, patch: Partial<WorkspaceData['book']>) {
+    const apply = (source: WorkspaceData) => ({ ...source, book: { ...source.book, ...patch, updatedAt: Date.now() } });
+    if (id === activeBookId) setData(apply);
+    else setBooks((old) => old.map((item) => item.id === id ? { ...item, data: apply(item.data) } : item));
+  }
+  function renameBook(id: string) {
+    const item = syncedBooks().find((entry) => entry.id === id);
+    if (!item) return;
+    setHomeDialog({ title: '重命名作品', description: '在书架上显示新的书名。', confirmText: '保存书名', fields: [{ key: 'title', label: '书名', value: item.data.book.title }],
+      onSubmit: ({ title }) => { if (!title.trim()) return; patchBook(id, { title: title.trim().slice(0, 120) }); setHomeDialog(null); } });
+  }
+  function archiveBook(id: string) {
+    const item = syncedBooks().find((entry) => entry.id === id);
+    if (!item) return;
+    patchBook(id, { archived: !item.data.book.archived });
+    setToast(item.data.book.archived ? '已恢复到书架。' : '作品已归档。');
+  }
+  function openChapter(id: number) {
+    setChapterId(id); setView('editor'); setPending(false); setDrawer(null);
+  }
+  function openReading(screen: 'import' | 'reader' | 'archive', projectId?: string) {
+    setReadingRoute({ screen, projectId }); setView(screen);
+  }
+  function openContinuation(projectId?: string, runId?: string) {
+    setGenerationRoute((prior) => projectId || runId ? { projectId, runId } : prior ?? {});
+    setView('continuation');
+  }
+  function planProjectDrafts(instructions: string, count: number) {
+    if (!pm.forTask('outline').enabled || !pm.forTask('continue').enabled) { pm.setup(); setToast('请先连接写作模型。'); return; }
+    const anchorChapter = Math.max(0, data.chapters.findIndex((item) => item.id === chapter.id));
+    const source = data.chapters.slice(0, anchorChapter + 1).map((item) => ({ title: item.title, text: item.content, volume: item.volume }));
+    const chosen = buildRecall(recallData, instructions, chapter.no).filter((item) => recallOverrides[item.id] ?? item.recommended).slice(0, MAX_RECALL_ITEMS);
+    const context = [data.book.systemPrompt.trim().slice(0, 1800), writingRecallContext(chosen).context.slice(0, 4200)].filter(Boolean).join('\n\n');
+    const request = [instructions, positive.trim() && '正向要求：' + positive.trim(), negative.trim() && '反向要求：' + negative.trim()].filter(Boolean).join('\n').slice(0, 3500);
+    const handoff: NovelImportRequest = { id: crypto.randomUUID(), bookId: activeBookId, title: data.book.title, chapters: source, instructions: request, count,
+      anchorChapter, anchorOffset: chapter.content.length, writingBrief: { chapter: anchorChapter, offset: chapter.content.length, context },
+    };
+    setGenerationRoute({ handoff }); setView('continuation');
+  }
+  async function writeFromPet(text: string, count: number) {
+    if (!pm.forTask('continue').enabled) { pm.setup(); throw new Error('请先连接写作模型。'); }
+    if (count > 1 || /下[一1]章|下一回/.test(text)) { planProjectDrafts(text, count); return; }
+    setVibe(text); setView('editor'); await generate(text);
+  }
+  function stopPetTask() {
+    assistant.stop();
+    generationRequest.current?.abort();
+    readingStop.current?.('paused');
+    continuationStop.current?.();
+  }
+  function adoptNovelDrafts({ project, run, drafts, sourceChapters }: NovelAdoption) {
+    const finished = drafts.filter((item) => item.complete && item.text.trim());
+    if (!finished.length) { setToast('请先完成一章草稿。'); return; }
+    const current = syncedBooks();
+    const localId = 'novel-' + run.id;
+    const original = current.find((item) => item.id === project.fromBookId);
+    const originalRows = original?.data.chapters.filter((item) => item.novelDraft?.runId !== run.id) || [];
+    const sameEnding = run.mode === 'own' && run.chapter === sourceChapters.length - 1 && run.offset === sourceChapters[run.chapter]?.text.length
+      && originalRows.length === sourceChapters.length && originalRows.every((item, index) => item.title === sourceChapters[index].title && item.content === sourceChapters[index].text);
+    const target = current.find((item) => item.id === localId || item.data.chapters.some((chapter) => chapter.novelDraft?.runId === run.id)) || (sameEnding ? original : undefined);
+    const source = target?.data ?? blankBook(project.title + (run.mode === 'rewrite' ? ' · 平行结局' : run.mode === 'fanfic' ? ' · 二创' : ' · 续写'), '未分类');
+    const existing = target?.data.chapters ?? [];
+    const ids = new Set(existing.filter((item) => item.novelDraft?.runId === run.id).map((item) => item.novelDraft?.index));
+    const previous = existing.at(-1);
+    const firstId = existing.reduce((id, item) => Math.max(id, item.id + 1), Date.now());
+    const newChapters: Chapter[] = finished.filter((item) => !ids.has(item.index)).map((item, index) => ({
+      id: firstId + index, no: (previous?.no || 0) + index + 1, title: item.title, status: '草稿',
+      time: previous?.time || '待设定', location: previous?.location || '待设定', content: item.text, words: item.text.replace(/\s/g, '').length,
+      ...(item.memory?.summary ? { summary: item.memory.summary, summaryVersion: 2 } : {}),
+      novelDraft: { runId: run.id, index: item.index },
+    }));
+    const next: WorkspaceData = { ...source, book: { ...source.book, updatedAt: Date.now() }, chapters: [...existing, ...newChapters],
+      ...(!target && { writingReference: { id: project.id, chapter: run.chapter, offset: run.offset } }),
+    };
+    const id = target?.id || localId;
+    const record = { id, data: next };
+    generationRequest.current?.abort(); assistant.stop();
+    setBooks(target ? current.map((item) => item.id === id ? record : item) : [...current, record]);
+    setActiveBookId(id); setData(next); openChapter(newChapters[0]?.id ?? existing.find((item) => item.novelDraft?.runId === run.id)?.id ?? next.chapters[0].id);
+    setVibe(''); setPositive(''); setNegative(''); setShowPrompts(false);
+    setToast(newChapters.length ? '已保存 ' + newChapters.length + ' 章草稿。' : '本轮草稿已在作品中。');
+  }
+  const readingBooks = novelStatus.projects.filter((project) => !project.fromBookId).map((project) => {
+    const job = novelStatus.reading.find((item) => item.projectId === project.id);
+    return { ...project, updatedAt: Math.max(project.updatedAt, job?.updatedAt ?? 0), progress: job ? job.status === 'completed' ? 1 : (job.done / Math.max(1, job.total)) : undefined, running: job?.status === 'running' };
+  });
+  const studioJobs: StudioJob[] = [
+    ...novelStatus.reading.map((job): StudioJob => ({ ...job, kind: 'reading', chapter: job.currentChapter,
+      live: readingRoute?.projectId === job.projectId && job.status === 'running', open: () => openReading('reader', job.projectId),
+      stop: () => readingStop.current?.('paused'), cancel: () => readingStop.current?.('cancelled') })),
+    ...novelStatus.drafts.map((job): StudioJob => ({ ...job, kind: 'draft', title: novelStatus.projects.find((entry) => entry.id === job.projectId)?.title || '多章草稿',
+      status: job.status || 'planned', done: job.completed, total: job.plan.length, chapter: job.currentChapter,
+      live: continuationTask?.id === job.id && continuationTask.status === 'running',
+      open: () => openContinuation(job.projectId, job.id), stop: () => continuationStop.current?.('pause'), cancel: () => continuationStop.current?.('cancel') })),
+    ...coverTasks.jobs.map((job): StudioJob => ({ ...job, kind: 'cover', live: job.status === 'running', open: () => { setCoverReopen({ bookId: job.bookId, nonce: Date.now() }); setView('books'); } })),
+  ];
+  const searchEntries: StudioSearchEntry[] = [...readingBooks.map((item) => ({ id: 'source:' + item.id, name: item.title, kind: '作品', description: '本机导入', open: () => openReading('reader', item.id) })),
+    ...syncedBooks().flatMap((entry) => [
+    { id: entry.id, name: entry.data.book.title, kind: '作品', description: entry.data.book.genre, open: () => switchBook(entry.id) },
+    ...entry.data.chapters.map((item) => ({ id: entry.id + '-chapter-' + item.id, name: item.title, kind: '章节', description: entry.data.book.title,
+      snippet: item.content, open: () => { switchBook(entry.id); openChapter(item.id); } })),
+    ...entry.data.knowledge.map((item, index) => ({ id: entry.id + '-knowledge-' + index, name: item.title, kind: '设定', description: entry.data.book.title,
+      snippet: item.tags.join(' ') + '\n' + item.body, open: () => { switchBook(entry.id); setView('knowledge'); } })),
+  ])];
   const writerAgentProps = {
     auditRunning, auditProgress, auditReport, auditTarget, onFastAudit: startFastAudit, onReviewSuspects: reviewAuditSuspects,
     assistant, onOpenFull: () => setView('agents' as View),
@@ -669,43 +966,233 @@ export default function Home() {
   const embeddingControls = <>
     <div className="embedding-controls"><label><input aria-label="Embedding 检索" type="checkbox" checked={embeddingEnabled} disabled={generating} onChange={(event) => changeWritingPreferences({ embeddingEnabled: event.target.checked })} />Embedding 检索</label>
       {embedding.busy ? <button onClick={embedding.cancel}>停止检索</button> : <button disabled={!embeddingEnabled || !embeddingConnection.enabled || generating || !vibe.trim()} onClick={() => { void embedding.search().catch((error) => { if (!(error instanceof DOMException && error.name === 'AbortError')) setToast(error instanceof Error ? error.message : '检索失败'); }); }}>检索／更新</button>}
-      {!embeddingConnection.enabled && <button onClick={() => setView('settings')}>配置模型</button>}
+      {!embeddingConnection.enabled && <button onClick={() => pm.settings('Embedding 检索')}>配置模型</button>}
       {embedding.status && <span className="embedding-status" role="status">{embedding.status}</span>}
     </div>
     {embedding.error && <p className="embedding-notice error" role="alert">{embedding.error}。可修正设置重试，或关闭 Embedding 后使用关键词召回。</p>}
     {embeddingEnabled && <p className="embedding-notice">点击检索或生成时，才会发送本书知识设定和当前章之前的原文。首次需建立本地索引；输入变化后请重新检索。</p>}
     <small className="recall-budget">本次资料 {writingContext.chars.toLocaleString()} 字符{writingContext.trimmed ? ' · 长资料已按预算截取' : ''}；相似分不代表事实正确率。</small>
   </>;
-  return <main className="studio-shell">{toast && <div className="toast">✓ {toast}</div>}<aside className="rail"><button className="brand-mark brand-button" title="魔方AI故事创作平台 · 我的作品" aria-label="魔方AI故事创作平台 · 我的作品" onClick={() => setView('books')}><img className="brand-cube" src="/favicon.svg" width={32} height={36} alt="" aria-hidden="true" /></button><NavIcon label="书库" name="books" active={view === 'books'} onClick={() => setView('books')} /><NavIcon label="写作台" name="editor" active={view === 'editor'} onClick={() => setView('editor')} /><NavIcon label="并行智能体" name="agents" active={view === 'agents'} onClick={() => setView('agents')} /><NavIcon label="大纲" name="outline" active={view === 'outline'} onClick={() => setView('outline')} /><NavIcon label="知识库" name="knowledge" active={view === 'knowledge'} onClick={() => setView('knowledge')} /><NavIcon label="人物关系" name="relations" active={view === 'relations'} onClick={() => setView('relations')} /><NavIcon label="时间线" name="timeline" active={view === 'timeline'} onClick={() => setView('timeline')} /><NavIcon label="写作技能" name="skills" active={view === 'skills'} onClick={() => setView('skills')} /><div className="rail-spacer" /><NavIcon label="作品设置" name="settings" active={view === 'settings'} onClick={() => setView('settings')} /></aside>
-    <aside className="chapter-pane"><div className="book-row book-switcher"><div><span className="eyebrow">当前作品</span><strong>{data.book.title}</strong></div><select aria-label="切换书籍" value={activeBookId} onChange={(e) => switchBook(e.target.value)}>{books.map((item) => <option key={item.id} value={item.id}>{item.data.book.title}</option>)}</select></div><button className="new-chapter" onClick={addChapter}>＋ 新建章节</button><div className="pane-label"><span>全部章节</span><span>{data.chapters.length}</span></div><nav className="chapter-list">{data.chapters.map((item) => <div key={item.id} className={`chapter-item ${chapterId === item.id ? 'active' : ''} ${item.status === '已入库' ? 'done' : ''}`}><button className="chapter-select" onClick={() => { setChapterId(item.id); setView('editor'); setPending(false); }}><span className="chapter-no">{String(item.no).padStart(2, '0')}</span><span><b>{item.title}</b><small>{item.words ? `${item.words.toLocaleString()} 字 · ` : ''}{item.status}</small></span></button><button className="delete-chapter" title="删除章节" aria-label={`删除《${item.title}》`} onClick={() => deleteChapter(item.id)}>×</button></div>)}</nav><div className="context-meter"><div className="meter-head"><span>长篇上下文</span><b>{data.chapters.reduce((a, c) => a + c.words, 0).toLocaleString()} / 500 万字</b></div><div className="meter"><i style={{ width: `${Math.max(2, data.chapters.reduce((a, c) => a + c.words, 0) / 50000)}%` }} /></div><small>摘要、实体与时间线持续索引中</small></div></aside>
-    <section className="workspace"><header className="topbar"><div><span className="page-title">{viewMeta[view][0]}</span><span className="page-subtitle">{viewMeta[view][1]}</span></div><div className="top-actions"><span className="saved">● {saved}</span>{view === 'editor' && <><button className="secondary" onClick={() => setView('timeline')}>时间线</button><button className="primary" onClick={ingest}>入库并更新</button></>}</div></header>{view === 'editor' ? <><div className="editor-wrap"><article className="manuscript"><div className="chapter-kicker">CHAPTER {String(chapter.no).padStart(2, '0')} · {chapter.time} · {chapter.location}</div><input className="title-input" value={chapter.title} onChange={(e) => updateChapter({ title: e.target.value })} /><textarea ref={manuscriptRef} className="manuscript-input" value={chapter.content} placeholder="从这里开始写作……" onChange={(e) => updateChapter({ content: e.target.value, words: e.target.value.replace(/\s/g, '').length, status: '草稿' })} /></article></div>{pending && <div className="review-strip"><div><b>AI 草稿已生成</b><span>由 {provider} 生成 · 已写入编辑区，可继续修改</span></div><button className="secondary" onClick={() => setPending(false)}>继续修改</button><button className="primary" onClick={ingest}>直接入库</button></div>}<section className="vibe-dock"><div className="dock-head"><div><span className="spark">✦</span><strong>Vibe 续写</strong><small>{generating ? '模型正在逐字写入正文' : `已选择 ${retrieved.length} 条上下文`}</small></div><label className="ai-toggle"><input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} /><span /> AI 助写</label></div><WritingSkillInput key={activeBookId} skills={data.skills} selectedIds={selectedSkillIds} onSelectionChange={(ids) => changeWritingPreferences({ selectedSkillIds: ids })} value={vibe} onChange={setVibe} disabled={generating} placeholder="输入剧情意图，输入 / 选择写作技能；也可以上传图片描述故事。" /><StoryImageInput images={storyImages} busy={generating} loading={readingImages} error={imageErrors[imageDraftKey] || ''} onSelect={addStoryImages} onRemove={removeStoryImage} />{showPrompts && <div className="prompt-grid"><label>正向提示<input value={positive} onChange={(e) => setPositive(e.target.value)} /></label><label>反向提示<input value={negative} onChange={(e) => setNegative(e.target.value)} /></label></div>}<div className="chips"><button onClick={() => setShowPrompts(!showPrompts)}>{showPrompts ? '收起提示词' : '＋ 正反提示词'}</button><span title={retrieved.map((x) => `${x.title}（${x.reason}）`).join('、')}>召回：{retrieved.slice(0, 4).map((x) => x.title).join('、') || '尚未选择'}{retrieved.length > 4 ? ` 等 ${retrieved.length} 条` : ''}</span><button className="generate" disabled={generating || readingImages || embedding.busy} onClick={generate}>{generating ? '正在逐字生成…' : ai ? '生成草稿' : '关闭 AI，手动写作'} <kbd>⌘ ↵</kbd></button></div></section></> : view === 'agents' ? <AgentWorkspace writingRunning={generating} onOpenWriter={() => setView('editor')} auditRunning={auditRunning} auditProgress={auditProgress} auditReport={auditReport} auditTarget={auditTarget} onFastAudit={startFastAudit} onReviewSuspects={reviewAuditSuspects} uploadedNovel={uploadedNovel} txtConfirmed={txtConfirmed} onTxtConfirmed={setTxtConfirmed} onChooseTxt={chooseNovelTxt} onTxtAudit={startTxtDeepAudit} assistant={assistant} /> : view === 'books' ? <BooksHome books={books.map((item) => item.id === activeBookId ? { ...item, data } : item)} activeBookId={activeBookId} onOpen={switchBook} onCreate={createBook} onDelete={deleteBook} /> : <Panel key={activeBookId} view={view} data={data} setData={setData} setToast={setToast} modelConnection={modelConnection} setModelConnection={setModelConnection} embeddingConnection={embeddingConnection} setEmbeddingConnection={setEmbeddingConnection} bookId={activeBookId} />}</section>{view === 'editor' && <Inspector chapter={chapter} embeddingControls={embeddingControls} candidates={recallCandidates} selectedIds={new Set(retrieved.map((item) => item.id))} onToggleRecall={toggleRecall} data={data} setData={setData} setToast={setToast} summaryOptimizing={summaryOptimizing} onOptimizeSummary={optimizeChapterSummary} />}{view === 'editor' && <WriterAgentFloat {...writerAgentProps} />}{homeDialog && <EditDialog config={homeDialog} onClose={() => setHomeDialog(null)} />}</main>;
+  const isLibrary = view === 'home' || view === 'books';
+  const studioClass = [
+    'studio-shell',
+    prefs.navCollapsed && 'nav-collapsed', prefs.leftCollapsed && 'left-collapsed', prefs.rightCollapsed && 'right-collapsed',
+    focused && 'focus-mode', prefs.typewriter && 'typewriter',
+    drawer === 'chapters' && 'chapters-open', drawer === 'context' && 'context-open',
+  ].filter(Boolean).join(' ');
+  const savedModels = draftError && !pm.requestModel(storyImages.length ? 'vision' : 'write')
+    ? pm.state.profiles.filter((p) => !registry(p.provider).audioOnly && connectionOf(p).enabled && p.model && p.url)
+    : [];
+  const bookOptions = books.map((item) => <option key={item.id} value={item.id}>{item.data.book.title}</option>);
+  return <Providers.Provider value={pm}><main className={studioClass} data-view={view} style={sizeStyle}>
+    {drawer && <button className="drawer-scrim" aria-label="关闭侧栏" onClick={() => setDrawer(null)} />}
+    {toast && <div className="toast" role="status">{/^请|失败|错误|无法|未|没有|中断/.test(toast) ? '! ' : ''}{toast}</div>}
+    <aside className="rail" aria-label="主要导航">
+      <button className="brand-mark brand-button" title="魔方AI故事创作平台 · 首页" aria-label="魔方AI故事创作平台 · 首页" onClick={() => setView('home')}>
+        <img className="brand-cube" src="/favicon.svg" width={32} height={36} alt="" aria-hidden="true" /><span className="studio-brand-name">魔方故事</span>
+      </button>
+      <NavIcon label="首页" name="home" active={view === 'home'} onClick={() => setView('home')} />
+      <NavIcon label="书库" display="我的书架" name="books" active={view === 'books'} onClick={() => setView('books')} />
+      <NavIcon label="写作台" display="创作工作台" name="editor" active={view === 'editor'} onClick={() => setView('editor')} />
+      <NavIcon label="知识库" display="作品知识库" name="knowledge" active={view === 'knowledge'} onClick={() => setView('knowledge')} />
+      <NavIcon label="长篇续写" name="continuation" active={view === "continuation"} onClick={() => openContinuation()} />
+      <NavIcon label="任务中心" name="tasks" active={view === "tasks"} onClick={() => setView("tasks")} />
+      <NavIcon label="并行智能体" display="助手与审校" name="agents" active={view === 'agents'} onClick={() => setView('agents')} />
+      <div className="rail-more"><span>作品资料</span>
+        <NavIcon label="大纲" name="outline" active={view === 'outline'} onClick={() => setView('outline')} />
+        <NavIcon label="人物关系" name="relations" active={view === 'relations'} onClick={() => setView('relations')} />
+        <NavIcon label="时间线" name="timeline" active={view === 'timeline'} onClick={() => setView('timeline')} />
+        <NavIcon label="写作技能" name="skills" active={view === 'skills'} onClick={() => setView('skills')} />
+      </div>
+      <div className="rail-spacer" />
+      <WritingPet gear={data.studio?.wear} mood={view==='editor'?moodOf(chapter.content.slice(-130)):''}
+        onCreative={view==='editor'?(tab)=>launch({tab}):undefined} enabled={petEnabled} remember={enablePet} editLauncher={petEditLauncher}
+        editor={view==='editor' ? {scope:imageDraftKey,input:manuscriptRef,source:chapter.content,commit:(next)=>editManuscript(next,true,true),undo:()=>traverseHistory('undo'),
+          rewrite:(text,instruction,signal)=>editSelection(text,instruction,signal,true)} : undefined} launchTool={view==='editor' ? (tab,button)=>agentLauncher.current?.(tab,button) : undefined} reading={view==='reader'} auditing={writerAgentProps.auditRunning} key={activeBookId} bookId={activeBookId} chapterTitle={view === 'editor' ? chapter.title : undefined} busy={generating || assistant.running || continuationTask?.status === "running"} onAsk={async (question) => {
+        if (/^(?:请|帮我|请帮我)?(?:检查|审校|校验).*(?:前十章|前10章|连贯)/.test(question)) { setView('agents'); await startFastAudit(); return '请在审校台查看本次检查结果。'; }
+        return assistant.ask(false, question);
+      }} onWrite={writeFromPet} onStop={stopPetTask} />
+      <NavIcon label="作品设置" display="模型与作品设置" name="settings" active={view === 'settings'} onClick={pm.setup} />
+      <button className="rail-button rail-collapse" aria-label={prefs.navCollapsed ? '展开导航' : '折叠导航'} title={prefs.navCollapsed ? '展开导航' : '折叠导航'} onClick={() => setStudioPrefs({ navCollapsed: !prefs.navCollapsed })}>
+        <StudioIcon name="left" /><span className="studio-nav-label">折叠导航</span>
+      </button>
+    </aside>
+    <aside className="chapter-pane">
+      <div className="studio-pane-title"><span>作品结构</span><button className="studio-icon-button studio-desktop-pane-button" title="折叠章节栏" aria-label="折叠章节栏" onClick={() => setStudioPrefs({ leftCollapsed: true })}><StudioIcon name="left" /></button></div>
+      <div className={view === 'editor' ? 'book-row book-switcher' : 'book-switcher'}><div><span className="eyebrow">当前作品</span><strong>{data.book.title}</strong></div>
+        {view === 'editor' && <select aria-label="切换书籍" value={activeBookId} onChange={(event) => switchBook(event.target.value)}>{bookOptions}</select>}
+      </div>
+      <button className="new-chapter" onClick={addChapter}>＋ 新建章节</button>
+      <input className="chapter-filter" aria-label="搜索章节" placeholder="搜索章节" value={chapterQuery} onChange={(event) => setChapterQuery(event.target.value)} />
+      <div className="pane-label"><span>全部章节</span><span>{data.chapters.length}</span></div>
+      <nav className="chapter-list" aria-label="作品章节">
+        <span className="chapter-glider" ref={gliderRef} aria-hidden="true" />
+        {!matchingChapters.length && <p className="chapter-filter-empty">没有匹配章节。</p>}
+        {matchingChapters.map((item, index) => <div key={item.id}>
+          {item.volume && item.volume !== matchingChapters[index - 1]?.volume && <div className="chapter-volume">{item.volume}</div>}
+          <div className={['chapter-item', chapterId === item.id && 'active', item.status === '已入库' && 'done'].filter(Boolean).join(' ')}
+            draggable={!generating && !chapterQuery} data-drop-target={dropChapter === item.id || undefined}
+            onDragStart={(event) => { draggingChapter.current = item.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(item.id)); }}
+            onDragOver={(event) => { if (!draggingChapter.current) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropChapter !== item.id) setDropChapter(item.id); }}
+            onDragEnd={() => { draggingChapter.current = null; setDropChapter(undefined); }}
+            onDrop={(event) => { event.preventDefault(); const from = draggingChapter.current; draggingChapter.current = null; setDropChapter(undefined); if (from !== null) reorderChapters(from, item.id); }}>
+            <button className="chapter-select" onClick={() => openChapter(item.id)}><span className="chapter-no">{String(item.no).padStart(2, '0')}</span><span><b>{item.title}</b><small>{item.words ? item.words.toLocaleString() + ' 字 · ' : ''}{item.status}</small></span></button>
+            <button className="delete-chapter" title="删除章节" aria-label={'删除《' + item.title + '》'} onClick={() => deleteChapter(item.id)}>×</button>
+          </div>
+        </div>)}
+      </nav>
+      <div className="context-meter"><div className="meter-head"><span>本书字数</span><b>{data.chapters.reduce((a, c) => a + c.words, 0).toLocaleString()}</b></div></div>
+      <ResizeDivider side="left" width={prefs.leftWidth} onChange={(leftWidth) => setStudioPrefs({ leftWidth })} />
+    </aside>
+    <section className="workspace">
+      <header className="topbar studio-header">
+        <div className="workspace-heading studio-crumbs" key={view}><span className="crumb-parent">创作空间</span><span className="crumb-separator">/</span><span className="page-title" title={viewMeta[view][1]}>{viewMeta[view][0]}</span>
+          {view !== 'editor' && <div className="book-row studio-current-book"><strong>{data.book.title}</strong><select aria-label="切换书籍" value={activeBookId} onChange={(event) => switchBook(event.target.value)}>{bookOptions}</select></div>}
+        </div>
+        <div className="top-actions studio-top-controls">
+          <StudioSearch entries={searchEntries} />
+          {view !== "settings" && <TextModelSelect task={view==='editor'&&storyImages.length?'vision':'write'} />}
+          <button className="studio-icon-button" title={prefs.theme === 'light' ? '切换深色主题' : '切换浅色主题'} aria-label={prefs.theme === 'light' ? '切换深色主题' : '切换浅色主题'} onClick={() => setStudioPrefs({ theme: prefs.theme === 'light' ? 'dark' : 'light' })}><StudioIcon name={prefs.theme === 'light' ? 'moon' : 'sun'} /></button>
+          <button className="drawer-toggle chapters" onClick={() => setDrawer(drawer === 'chapters' ? null : 'chapters')}>章节</button>
+          {view === 'editor' && <>
+            <button className="drawer-toggle context" onClick={() => setDrawer(drawer === 'context' ? null : 'context')}>上下文</button>
+            {prefs.leftCollapsed && <button className="studio-icon-button studio-desktop-pane-button" title="显示章节栏" aria-label="显示章节栏" onClick={() => setStudioPrefs({ leftCollapsed: false })}><StudioIcon name="left" /></button>}
+            <button className="studio-icon-button studio-desktop-pane-button" title={prefs.rightCollapsed ? '展开上下文栏' : '折叠上下文栏'} aria-label={prefs.rightCollapsed ? '展开上下文栏' : '折叠上下文栏'} onClick={() => setStudioPrefs({ rightCollapsed: !prefs.rightCollapsed })}><StudioIcon name="right" /></button>
+          </>}
+          <span className="saved">● {saved}</span>
+          {view === 'editor' && <button className="primary" onClick={ingest}>入库并更新</button>}
+        </div>
+      </header>
+      {view === 'editor' ? <>
+        <CompanionTips key={'tip:'+imageDraftKey} data={data} chapter={chapter} open={tab=>launch({tab})} applyIdea={inspire} enabled={petEnabled} busy={generating||!!creative}/>
+        {creative && <CreativePanel key={'studio:'+imageDraftKey} launch={creative} close={()=>launch(undefined)} data={data} chapter={chapter} id={activeBookId}
+          family={syncedBooks().filter(b=>(b.data.studio?.family||b.id)===group)}
+          patch={patch=>setData(old=>({...old,studio:{...old.studio,...patch}}))} applyIdea={inspire} fork={fork} activate={activateBranch}
+          onJump={id=>{launch(undefined);setChapterId(id);setPending(false)}} remaining={focusClock.remaining}
+          onFocus={(minutes,sound)=>{focusClock.start(minutes,sound);launch(undefined)}}/>}
+        <ManuscriptTools creative={<button className="tiny-button muse-launch" disabled={generating} onClick={()=>launch({tab:focusClock.remaining?'专注钟':'剧情骰子'})}>{focusClock.remaining?'◷ '+clock(focusClock.remaining):'✦ 创作工具'}</button>} onPetEdit={petEnabled ? () => petEditLauncher.current?.() : undefined} key={imageDraftKey} text={chapter.content} count={chapter.words} input={manuscriptRef} busy={generating} focus={focused} typewriter={prefs.typewriter}
+          onEdit={(value,ai)=>editManuscript(value,true,ai)} undo={history.canUndo} redo={history.canRedo} onUndo={() => traverseHistory('undo')} onRedo={() => traverseHistory('redo')}
+          onFocus={() => focusClock.remaining ? focusClock.start(0,'静音') : setStudioPrefs({ focus: !prefs.focus })} onTypewriter={() => setStudioPrefs({ typewriter: !prefs.typewriter })} onVolume={setChapterVolume} onAskModel={editSelection} />
+        <div className="editor-wrap">
+          <article className="manuscript" key={imageDraftKey}>
+            <div className="chapter-kicker">{chapter.volume ? chapter.volume + ' · ' : ''}第 {chapter.no} 章 · {chapter.time} · {chapter.location}</div>
+            <input className="title-input" aria-label="章节标题" value={chapter.title} onChange={(event) => updateChapter({ title: event.target.value })} />
+            <div className="manuscript-body">
+              <textarea ref={manuscriptRef} className="manuscript-input" onContextMenu={e=>{
+                const el=e.currentTarget;
+                const quote=el.value.slice(el.selectionStart,el.selectionEnd);
+                if(!generating && quote.trim() && !e.shiftKey){e.preventDefault();launch({tab:'伏笔',quote})}
+              }} aria-label="小说正文" value={chapter.content} placeholder="从这里开始写作……"
+                onScroll={(event) => { if (mirrorRef.current) mirrorRef.current.scrollTop = event.currentTarget.scrollTop; }}
+                onChange={(event) => { editManuscript(event.target.value); if (prefs.typewriter) centerWritingCaret(event.currentTarget); }}
+                onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && ['z','y'].includes(event.key.toLowerCase())) {
+                  event.preventDefault(); traverseHistory(event.shiftKey || event.key.toLowerCase() === 'y' ? 'redo' : 'undo');
+                } }} />
+              {generating && <div className="stream-mirror" ref={mirrorRef} aria-hidden="true">{chapter.content}<span className="stream-cursor" /></div>}
+            </div>
+          </article>
+        </div>
+        {pending && <div className="review-strip"><div><b>AI 草稿已生成</b><span>由 {provider} 生成 · 已写入编辑区，可继续修改</span></div><button className="secondary" onClick={() => setPending(false)}>继续修改</button><button className="primary" onClick={ingest}>直接入库</button></div>}
+        <section className={generating ? 'vibe-dock is-generating' : 'vibe-dock'}>
+          <div className="dock-head"><div><strong>创作指令</strong><small>{generating ? '模型正在写入正文' : '已选择 ' + retrieved.length + ' 条上下文'}</small></div>
+            <label className="ai-toggle"><input type="checkbox" checked={ai} onChange={(event) => setAi(event.target.checked)} /><span /> AI 助写</label></div>
+          <WritingSkillInput key={activeBookId} skills={data.skills} selectedIds={selectedSkillIds} onSelectionChange={(ids) => changeWritingPreferences({ selectedSkillIds: ids })} value={vibe} onChange={setVibe} disabled={generating} placeholder="说说接下来想写什么，输入 / 选择写作技能。" />
+          <StoryImageInput images={storyImages} busy={generating} loading={readingImages} error={imageErrors[imageDraftKey] || ''} onSelect={addStoryImages} onRemove={removeStoryImage} />
+          {draftError && <div className="story-image-error draft-error" role="alert">
+            <div>生成草稿失败 · {draftError}
+              {/模型连接|密钥|API Key|API 地址|模型 ID/.test(draftError) && <div className="draft-recovery">
+                {savedModels.length === 1 && <button type="button" onClick={() => {
+                  const p = savedModels[0];
+                  pm.choose({ id: p.id, model: p.model }, 'current');
+                  setDraftError('');
+                }}>启用 {savedModels[0].name} · {savedModels[0].model}</button>}
+                <button type="button" onClick={pm.setup}>管理供应商</button>
+              </div>}
+            </div>
+            <button type="button" aria-label="关闭生成错误" onClick={() => setDraftError('')}>×</button>
+          </div>}
+          {showPrompts && <div className="prompt-grid"><label>正向提示<input value={positive} onChange={(event) => setPositive(event.target.value)} /></label><label>反向提示<input value={negative} onChange={(event) => setNegative(event.target.value)} /></label></div>}
+          <div className="chips">
+            <button onClick={() => setShowPrompts(!showPrompts)}>{showPrompts ? '收起提示词' : '＋ 正反提示词'}</button>
+            <span title={retrieved.map((item) => item.title + '（' + item.reason + '）').join('、')}>召回：{retrieved.slice(0, 4).map((item) => item.title).join('、') || '尚未选择'}{retrieved.length > 4 ? ' 等 ' + retrieved.length + ' 条' : ''}</span>
+            {generating && <button type="button" onClick={() => generationRequest.current?.abort()}>停止生成</button>}
+            <button className="generate" disabled={generating || readingImages || embedding.busy} onClick={() => void generate()}>{generating ? '正在生成…' : ai ? '生成草稿' : '关闭 AI，手动写作'}</button>
+          </div>
+        </section>
+      </> : view === 'agents' ?
+        <AgentWorkspace writingRunning={generating} onOpenWriter={() => setView('editor')} auditRunning={auditRunning} auditProgress={auditProgress} auditReport={auditReport} auditTarget={auditTarget} onFastAudit={startFastAudit} onReviewSuspects={reviewAuditSuspects} uploadedNovel={uploadedNovel} txtConfirmed={txtConfirmed} onTxtConfirmed={setTxtConfirmed} onChooseTxt={chooseNovelTxt} onTxtAudit={startTxtDeepAudit} assistant={assistant} />
+      : view === "tasks" ? <StudioTasks jobs={studioJobs} />
+      : view === "continuation" || view === "import" || view === "reader" || view === "archive" ? null
+      : isLibrary ? <BooksHome home={view === 'home'} books={syncedBooks()} activeBookId={activeBookId} onOpen={switchBook} onCreate={createBook} onDelete={deleteBook} onRename={renameBook} onArchive={archiveBook} readingBooks={readingBooks} onRead={(id) => openReading("reader", id)} onImport={() => openReading("import")} onContinue={() => openContinuation()} coverReopen={coverReopen} onCoverReopenHandled={clearCoverReopen} onCoverTask={coverTasks.report} connection={imageConnection} onCover={setBookCover} onSettings={() => pm.settings('图片生成')} />
+      : <Panel key={activeBookId} view={view} data={data} setData={setData} setToast={setToast} bookId={activeBookId} />}
+      {readingRoute && <div className="studio-feature-slot" hidden={view !== "import" && view !== "reader" && view !== "archive"}>
+        <NovelReading key={readingRoute.screen + ':' + (readingRoute.projectId || '')} connection={pm.forTask('deep')} screen={readingRoute.screen} initialProjectId={readingRoute.projectId}
+          onNavigate={openReading} onContinue={openContinuation} onOpenSettings={() => setView('settings')} registerStop={registerReadingStop} />
+      </div>}
+      {generationRoute && <div className="studio-feature-slot" hidden={view !== "continuation"}>
+        <NovelContinuation key={generationRoute.handoff?.id || [generationRoute.projectId, generationRoute.runId].join(':')}
+          projectId={generationRoute.projectId} runId={generationRoute.runId} bookHandoff={generationRoute.handoff} onSettings={(embedding) => embedding ? pm.settings('Embedding 检索') : pm.setup()} onOpenReader={(id) => openReading(id ? 'reader' : 'import', id)}
+          onAdopt={adoptNovelDrafts} onTask={setContinuationTask} registerStop={registerContinuationStop} embeddingConnection={embeddingConnection} />
+      </div>}
+    </section>
+    {view === 'editor' && <Inspector chapter={chapter} embeddingControls={embeddingControls} candidates={recallCandidates} selectedIds={new Set(retrieved.map((item) => item.id))} onToggleRecall={toggleRecall} data={data} setData={setData} setToast={setToast} summaryOptimizing={summaryOptimizing} onOptimizeSummary={optimizeChapterSummary}
+      assistant={assistant} auditReport={auditReport} auditRunning={auditRunning} onAudit={startFastAudit} width={prefs.rightWidth} onResize={(rightWidth) => setStudioPrefs({ rightWidth })} />}
+    {view === 'editor' && <WriterAgentFloat docked={petEnabled} launcher={agentLauncher} {...writerAgentProps} />}
+    {homeDialog && <EditDialog config={homeDialog} onClose={() => setHomeDialog(null)} />}
+  </main></Providers.Provider>;
 }
 
-
-// 书库首页：作品卡片网格，用于打开、创建或删除作品
-function BooksHome({ books, activeBookId, onOpen, onCreate, onDelete }: { books: BookRecord[]; activeBookId: string; onOpen: (id: string) => void; onCreate: () => void; onDelete: (id: string) => void }) {
-  return <div className="content-page books-home">
-    <div className="library-hero"><div><span>魔方AI故事创作平台</span><h1>我的作品</h1><p>每本书都拥有独立的章节、世界观、人物关系、Skills 与写作风格。</p></div><button className="primary" onClick={onCreate}>＋ 创建新书</button></div>
-    <div className="book-grid">{books.map((item) => <article className={item.id === activeBookId ? 'active' : ''} key={item.id}>
-      <button className="book-cover" onClick={() => onOpen(item.id)}><span>{item.data.book.genre}</span><b>{item.data.book.title}</b><small>{item.data.chapters.length} 章 · {item.data.chapters.reduce((sum, chapter) => sum + chapter.words, 0).toLocaleString()} 字</small></button>
-      <footer><button onClick={() => onOpen(item.id)}>{item.id === activeBookId ? '继续写作' : '打开作品'}</button><button className="danger" onClick={() => onDelete(item.id)}>删除</button></footer>
-    </article>)}</div>
-  </div>;
-}
 
 // 写作台右下角的浮动面板：审校报告与提问助手两个标签页
-function WriterAgentFloat({ auditRunning, auditProgress, auditReport, auditTarget, onFastAudit, onReviewSuspects, assistant, onOpenFull }: {
+type AgentLauncher = (tab: 'audit' | 'assistant', button: HTMLButtonElement) => void;
+function WriterAgentFloat({ docked, launcher, auditRunning, auditProgress, auditReport, auditTarget, onFastAudit, onReviewSuspects, assistant, onOpenFull }: {
+  docked:boolean; launcher:React.RefObject<AgentLauncher|null>;
   auditRunning: boolean; auditProgress: { done: number; total: number; phase: string }; auditReport: string; auditTarget: string; onFastAudit: () => void; onReviewSuspects: () => void;
   assistant: AssistantController; onOpenFull: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<{ right: number; bottom: number }>();
+  const [leaving, setLeaving] = useState(false);
   const [tab, setTab] = useState<'audit' | 'assistant'>('audit');
-  if (!open) return <div className="writer-agent-launchers" aria-label="写作助手工具">
-    <button title="展开连贯性审校" onClick={() => { setTab('audit'); setOpen(true); }}><b>审</b><span>审校</span></button>
-    <button title="展开作者助手" onClick={() => { setTab('assistant'); setOpen(true); }}><b>问</b><span>助手</span></button>
+  const auditLauncher = useRef<HTMLButtonElement>(null);
+  const assistantLauncher = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const lastLauncher = useRef<'audit' | 'assistant'>(null);
+  useEffect(() => {
+    if (anchor) {
+      closeButton.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!lastLauncher.current) return;
+    const launcher = lastLauncher.current === 'audit' ? auditLauncher : assistantLauncher;
+    launcher.current?.focus({ preventScroll: true });
+    lastLauncher.current = null;
+  }, [anchor]);
+  function launch(next: 'audit' | 'assistant', button: HTMLButtonElement) {
+    const rect = button.getBoundingClientRect();
+    lastLauncher.current = next;
+    setTab(next);
+    setAnchor({
+      right: window.innerWidth - rect.left - rect.width / 2,
+      bottom: window.innerHeight - rect.top - rect.height / 2,
+    });
+  }
+  function finishCollapse() {
+    setLeaving(false);
+    setAnchor(undefined);
+  }
+  function collapse() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishCollapse();
+    else setLeaving(true);
+  }
+  useImperativeHandle(launcher, () => launch);
+  if (!anchor && docked) return null;
+  if (!anchor) return <div className="writer-agent-launchers" aria-label="写作助手工具">
+    <button ref={auditLauncher} title="展开连贯性审校" onClick={(event) => launch('audit', event.currentTarget)}><StudioIcon name="review" /><span>审校</span></button>
+    <button ref={assistantLauncher} title="展开作者助手" onClick={(event) => launch('assistant', event.currentTarget)}><StudioIcon name="chat" /><span>助手</span></button>
   </div>;
-  return <aside className="writer-agent-float" aria-label="写作悬浮助手">
-    <header><div><span>WRITING COPILOT</span><b>{tab === 'audit' ? '连贯性审校' : '作者助手'}</b></div><button className="float-close" title="收起悬浮助手" onClick={() => setOpen(false)}>×</button></header>
+  const origin = { '--launcher-right': `${anchor.right}px`, '--launcher-bottom': `${anchor.bottom}px` } as CSSProperties;
+  return <aside className={`writer-agent-float${leaving ? ' leaving' : ''}`} aria-label="写作悬浮助手" style={origin} inert={leaving} onAnimationEnd={(event) => { if (leaving && event.currentTarget === event.target) finishCollapse(); }}>
+    <header><div><span>WRITING COPILOT</span><b>{tab === 'audit' ? '连贯性审校' : '作者助手'}</b></div><button ref={closeButton} className="float-close" title="收起悬浮助手" onClick={collapse}>×</button></header>
     <nav><button className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>审校建议</button><button className={tab === 'assistant' ? 'active' : ''} onClick={() => setTab('assistant')}>提问助手</button></nav>
     {tab === 'audit' ? <div className="float-audit">
       <div className="float-action-row"><div><b>当前章节前十章</b><small>{auditRunning ? auditProgress.phase : auditTarget || '检查跨章时间、人物与因果'}</small></div><button className="primary" disabled={auditRunning} onClick={onFastAudit}>{auditRunning ? '校验中…' : '开始校验'}</button></div>
@@ -745,10 +1232,22 @@ function AgentWorkspace({ writingRunning, onOpenWriter, auditRunning, auditProgr
 }
 
 // 左侧导航按钮：图标加悬停中文提示，active 表示当前页面
-function NavIcon({ label, name, active, onClick }: { label: string; name: RailIconName; active: boolean; onClick: () => void }) { return <button aria-label={label} data-label={label} className={`rail-button ${active ? 'active' : ''}`} onClick={onClick}><RailIcon name={name} /></button>; }
+function NavIcon({ label, display, name, active, onClick }: { label: string; display?: string; name: RailIconName; active: boolean; onClick: () => void }) { return <button aria-label={label} data-label={display || label} className={active ? "rail-button active" : "rail-button"} onClick={onClick}><RailIcon name={name} /><span className="studio-nav-label">{display || label}</span></button>; }
+const INSPECTOR_TABS = [
+  { id: 'context', label: '上下文' },
+  { id: 'characters', label: '人物' },
+  { id: 'knowledge', label: '设定' },
+] as const;
+
 // 右侧检查器：本章时间锚点、召回总结、召回候选、人物档案与全部设定
-function Inspector({ chapter, embeddingControls, candidates, selectedIds, onToggleRecall, data, setData, setToast, summaryOptimizing, onOptimizeSummary }: { chapter: Chapter; embeddingControls: React.ReactNode; candidates: RecallItem[]; selectedIds: Set<string>; onToggleRecall: (item: RecallItem) => void; data: WorkspaceData; setData: React.Dispatch<React.SetStateAction<WorkspaceData>>; setToast: (s: string) => void; summaryOptimizing: boolean; onOptimizeSummary: () => void }) {
-  const [tab, setTab] = useState<'context' | 'characters' | 'knowledge'>('context');
+function Inspector({ chapter, embeddingControls, candidates, selectedIds, onToggleRecall, data, setData, setToast, summaryOptimizing, onOptimizeSummary, assistant, auditReport, auditRunning, onAudit, width, onResize }: {
+  chapter: Chapter; embeddingControls: React.ReactNode; candidates: RecallItem[]; selectedIds: Set<string>; onToggleRecall: (item: RecallItem) => void;
+  data: WorkspaceData; setData: React.Dispatch<React.SetStateAction<WorkspaceData>>; setToast: (s: string) => void; summaryOptimizing: boolean; onOptimizeSummary: () => void;
+  assistant: AssistantController; auditReport: string; auditRunning: boolean; onAudit: () => void; width: number; onResize: (width: number) => void;
+}) {
+  const [selection, setSelection] = useState({ index: 0, direction: 0 });
+  const [panel, setPanel] = useState('');
+  const tab = INSPECTOR_TABS[selection.index].id;
   const [dialog, setDialog] = useState<DialogConfig | null>(null);
   const primaryRelation = data.relations[0];
   const timeDisplay = splitChapterTime(chapter.time);
@@ -772,20 +1271,34 @@ function Inspector({ chapter, embeddingControls, candidates, selectedIds, onTogg
     setData((old) => ({ ...old, chapters: old.chapters.map((item) => item.id === chapter.id ? { ...item, summary, summaryVersion: 2, summaryLocked: false } : item) }));
     setToast('已按当前人物档案和关系重新生成总结');
   }
+  function selectTab(index: number) {
+    setPanel('');
+    setSelection((old) => index === old.index ? old : { index, direction: Math.sign(index - old.index) });
+  }
   return <aside className="inspector">
-    <div className="inspector-tabs">
-      <button className={tab === 'context' ? 'active' : ''} onClick={() => setTab('context')}>上下文</button>
-      <button className={tab === 'characters' ? 'active' : ''} onClick={() => setTab('characters')}>人物</button>
-      <button className={tab === 'knowledge' ? 'active' : ''} onClick={() => setTab('knowledge')}>设定</button>
+    <ResizeDivider side="right" width={width} onChange={onResize} />
+    <div className="inspector-tabs" style={{ '--tab-index': selection.index } as CSSProperties}>
+      {INSPECTOR_TABS.map((item, index) => <button key={item.id} className={!panel && tab === item.id ? 'active' : ''} aria-pressed={!panel && tab === item.id} onClick={() => selectTab(index)}>{item.label}</button>)}
+      {!panel && <span className="inspector-tab-indicator" aria-hidden="true" />}
     </div>
-    {tab === 'context' && <>
-      <section className="inspector-section"><div className="section-title"><span>本章时间锚点</span><button onClick={editTime}>编辑</button></div><div className="time-card"><b>{timeDisplay.date}</b><span>{timeDisplay.detail ? `${timeDisplay.detail} · ` : ''}{chapter.location}</span><small>所有事件将以此时间点入库</small></div></section>
-      <section className="inspector-section chapter-summary"><div className="section-title"><span>本章召回总结 · {chapter.summaryLocked ? '已锁定' : '可更新'}</span><button onClick={editSummary}>编辑</button></div><pre>{visibleSummary}</pre><div className="summary-actions"><button className="summary-ai" disabled={summaryOptimizing || !chapter.content.trim()} onClick={onOptimizeSummary}>{summaryOptimizing ? 'AI 正在精炼…' : 'AI 优化总结'}</button><button onClick={rebuildSummary}>按档案重建</button><button onClick={() => { setData((old) => ({ ...old, chapters: old.chapters.map((item) => item.id === chapter.id ? { ...item, summaryLocked: !item.summaryLocked, summary: item.summary || visibleSummary, summaryVersion: 2 } : item) })); setToast(chapter.summaryLocked ? '总结已解锁，下次入库可以更新' : '总结已锁定，入库不会覆盖'); }}>{chapter.summaryLocked ? '解除锁定' : '锁定当前版本'}</button></div></section>
-      <section className="inspector-section"><div className="section-title"><span>召回候选 · 已选 {selectedIds.size}</span><button onClick={() => setToast('可按匹配度手动加入或移除')}>使用说明</button></div>{embeddingControls}<div className="recall-options">{candidates.map((item) => { const selected = selectedIds.has(item.id); return <article className={`recall-option ${selected ? 'selected' : ''}`} key={item.id}><header><span>{item.type} · {item.reason}</span><strong>{item.score}%</strong></header><b>{item.title}</b><p>{item.body}</p><button onClick={() => onToggleRecall(item)}>{selected ? '移除本次召回' : '＋ 加入本次召回'}</button></article>; })}</div></section>
-      <section className="inspector-section relation"><div className="section-title"><span>当前人物关系</span><button onClick={() => setToast(primaryRelation ? '已读取作者维护的人物关系' : '新书尚未建立人物关系')}>刷新</button></div>{primaryRelation ? <><div><span className="avatar">{primaryRelation.from.slice(0, 1)}</span><i>关系 {primaryRelation.score}</i><span className="avatar coral">{primaryRelation.to.slice(0, 1)}</span></div><p>{primaryRelation.from} · {primaryRelation.label} · {primaryRelation.to}</p></> : <div className="empty-recall">尚未建立人物关系。请前往人物关系页面手动添加人物和关系。</div>}</section>
-    </>}
-    {tab === 'characters' && <section className="inspector-section inspector-list"><div className="section-title"><span>人物档案</span><button onClick={() => setToast('人物状态由作者手动维护，入库不会自动改写')}>状态来源</button></div>{data.characters.map((item, index) => <button className="inspector-person" key={item.name} onClick={() => setDialog({ title: `修改 ${item.name} 的状态`, description: '该状态由作者维护，并会参与后续章节召回。', confirmText: '保存状态', fields: [{ key: 'state', label: '人物状态', value: item.state, multiline: true }, { key: 'location', label: '当前位置', value: item.location }], onSubmit: (values) => { setData((old) => ({ ...old, characters: old.characters.map((c, i) => i === index ? { ...c, state: values.state.trim(), location: values.location.trim() } : c) })); setDialog(null); setToast('人物状态已更新'); } })}><span className="avatar">{item.name[0]}</span><span><b>{item.name} · {item.role}</b><small>{item.state}</small><em>{item.location}</em></span></button>)}</section>}
-    {tab === 'knowledge' && <section className="inspector-section"><div className="section-title"><span>全部设定</span><button onClick={() => setToast(`共 ${data.knowledge.length} 条设定`)}>{data.knowledge.length} 条</button></div>{data.knowledge.map((item, index) => <div className="setting-item" key={item.title + index}><button className="setting-row" onClick={() => window.alert(`${item.title}\n\n${item.body}`)}><span>{item.type}</span><b>{item.title}</b><small>{item.tags.join(' · ')}</small></button><button className="setting-delete" title="删除设定" aria-label={`删除${item.title}`} onClick={() => { if (window.confirm(`确定删除设定“${item.title}”吗？`)) { setData((old) => ({ ...old, knowledge: old.knowledge.filter((_, i) => i !== index) })); setToast('设定已删除'); } }}>×</button></div>)}</section>}
+    <div className="studio-inspector-menu"><label><select aria-label="创作辅助面板" value={panel} onChange={(event) => setPanel(event.target.value)}>
+      <option value="">创作辅助</option><option value="assistant">AI 对话</option><option value="outline">本章大纲</option><option value="related">相关剧情</option><option value="hooks">伏笔提醒</option><option value="audit">一致性检查</option>
+    </select></label></div>
+    {panel === 'assistant' && <div className="studio-inspector-assistant"><AssistantPanel key={assistant.bookId} assistant={assistant} compact /></div>}
+    {panel === 'outline' && <section className="inspector-section"><h3>本章大纲</h3>{data.outline.length ? data.outline.map((item, index) => <div className="studio-inspector-entry" key={index}><b>{item.title}</b><p>{item.summary}</p></div>) : <p>尚未填写作品大纲。</p>}</section>}
+    {panel === 'related' && <section className="inspector-section"><h3>相关剧情</h3>{candidates.length ? candidates.map((item) => <div className="studio-inspector-entry" key={item.id}><b>{item.title}</b><p>{item.body}</p><button className="secondary" onClick={() => onToggleRecall(item)}>{selectedIds.has(item.id) ? '移除参考' : '加入参考'}</button></div>) : <p>请先在创作指令里填写本章打算写的情节。</p>}</section>}
+    {panel === 'hooks' && <section className="inspector-section"><h3>伏笔提醒</h3>{data.knowledge.filter((item) => (item.type + item.tags.join(' ') + item.title).includes('伏笔')).map((item, index) => <div className="studio-inspector-entry" key={index}><b>{item.title}</b><p>{item.body}</p></div>)}{!data.knowledge.some((item) => (item.type + item.tags.join(' ') + item.title).includes('伏笔')) && <p>本书还没有标记为伏笔的设定。</p>}</section>}
+    {panel === 'audit' && <section className="inspector-section"><h3>一致性检查</h3><button className="primary" disabled={auditRunning} onClick={onAudit}>{auditRunning ? '正在检查…' : '检查前十章'}</button>{auditReport ? <pre className="studio-section-result">{auditReport}</pre> : <p>检查人物、时间与设定是否与前文冲突。</p>}</section>}
+    <div hidden={Boolean(panel)} className="inspector-content" key={tab} style={{ '--tab-offset': `${selection.direction * 10}px` } as CSSProperties}>
+      {tab === 'context' && <>
+        <section className="inspector-section"><div className="section-title"><span>本章时间锚点</span><button onClick={editTime}>编辑</button></div><div className="time-card"><b>{timeDisplay.date}</b><span>{timeDisplay.detail ? `${timeDisplay.detail} · ` : ''}{chapter.location}</span><small>所有事件将以此时间点入库</small></div></section>
+        <section className="inspector-section chapter-summary"><div className="section-title"><span>本章召回总结 · {chapter.summaryLocked ? '已锁定' : '可更新'}</span><button onClick={editSummary}>编辑</button></div><pre>{visibleSummary}</pre><div className="summary-actions"><button className="summary-ai" disabled={summaryOptimizing || !chapter.content.trim()} onClick={onOptimizeSummary}>{summaryOptimizing ? 'AI 正在精炼…' : 'AI 优化总结'}</button><button onClick={rebuildSummary}>按档案重建</button><button onClick={() => { setData((old) => ({ ...old, chapters: old.chapters.map((item) => item.id === chapter.id ? { ...item, summaryLocked: !item.summaryLocked, summary: item.summary || visibleSummary, summaryVersion: 2 } : item) })); setToast(chapter.summaryLocked ? '总结已解锁，下次入库可以更新' : '总结已锁定，入库不会覆盖'); }}>{chapter.summaryLocked ? '解除锁定' : '锁定当前版本'}</button></div></section>
+        <section className="inspector-section"><div className="section-title"><span>召回候选 · 已选 {selectedIds.size}</span><button onClick={() => setToast('可按匹配度手动加入或移除')}>使用说明</button></div>{embeddingControls}<div className="recall-options">{candidates.map((item) => { const selected = selectedIds.has(item.id); return <article className={`recall-option ${selected ? 'selected' : ''}`} key={item.id}><header><span>{item.type} · {item.reason}</span><strong>{item.score}%</strong></header><b>{item.title}</b><p>{item.body}</p><button onClick={() => onToggleRecall(item)}>{selected ? '移除本次召回' : '＋ 加入本次召回'}</button></article>; })}</div></section>
+        <section className="inspector-section relation"><div className="section-title"><span>当前人物关系</span><button onClick={() => setToast(primaryRelation ? '已读取作者维护的人物关系' : '新书尚未建立人物关系')}>刷新</button></div>{primaryRelation ? <><div><span className="avatar">{primaryRelation.from.slice(0, 1)}</span><i>关系 {primaryRelation.score}</i><span className="avatar coral">{primaryRelation.to.slice(0, 1)}</span></div><p>{primaryRelation.from} · {primaryRelation.label} · {primaryRelation.to}</p></> : <div className="empty-recall">尚未建立人物关系。请前往人物关系页面手动添加人物和关系。</div>}</section>
+      </>}
+      {tab === 'characters' && <section className="inspector-section inspector-list"><div className="section-title"><span>人物档案</span><button onClick={() => setToast('人物状态由作者手动维护，入库不会自动改写')}>状态来源</button></div>{data.characters.map((item, index) => <button className="inspector-person" key={item.name} onClick={() => setDialog({ title: `修改 ${item.name} 的状态`, description: '该状态由作者维护，并会参与后续章节召回。', confirmText: '保存状态', fields: [{ key: 'state', label: '人物状态', value: item.state, multiline: true }, { key: 'location', label: '当前位置', value: item.location }], onSubmit: (values) => { setData((old) => ({ ...old, characters: old.characters.map((c, i) => i === index ? { ...c, state: values.state.trim(), location: values.location.trim() } : c) })); setDialog(null); setToast('人物状态已更新'); } })}><span className="avatar">{item.name[0]}</span><span><b>{item.name} · {item.role}</b><small>{item.state}</small><em>{item.location}</em></span></button>)}</section>}
+      {tab === 'knowledge' && <section className="inspector-section"><div className="section-title"><span>全部设定</span><button onClick={() => setToast(`共 ${data.knowledge.length} 条设定`)}>{data.knowledge.length} 条</button></div>{data.knowledge.map((item, index) => <div className="setting-item" key={item.title + index}><button className="setting-row" onClick={() => window.alert(`${item.title}\n\n${item.body}`)}><span>{item.type}</span><b>{item.title}</b><small>{item.tags.join(' · ')}</small></button><button className="setting-delete" title="删除设定" aria-label={`删除${item.title}`} onClick={() => { if (window.confirm(`确定删除设定“${item.title}”吗？`)) { setData((old) => ({ ...old, knowledge: old.knowledge.filter((_, i) => i !== index) })); setToast('设定已删除'); } }}>×</button></div>)}</section>}
+    </div>
     {dialog && <EditDialog config={dialog} onClose={() => setDialog(null)} />}
   </aside>;
 }
@@ -822,7 +1335,7 @@ function ExpandableKnowledgeBody({ body }: { body: string }) {
 }
 
 // 写作台以外各页面的容器：大纲、知识库、技能、时间线、人物关系与作品设置
-function Panel({ view, data, setData, setToast, modelConnection, setModelConnection, embeddingConnection, setEmbeddingConnection, bookId }: { view: Exclude<View, 'editor'>; data: WorkspaceData; setData: React.Dispatch<React.SetStateAction<WorkspaceData>>; setToast: (s: string) => void; modelConnection: ModelConnection; setModelConnection: React.Dispatch<React.SetStateAction<ModelConnection>>; embeddingConnection: EmbeddingSettingsValue; setEmbeddingConnection: React.Dispatch<React.SetStateAction<EmbeddingSettingsValue>>; bookId: string }) {
+function Panel({ view, data, setData, setToast, bookId }: { view: Exclude<View, 'editor'>; data: WorkspaceData; setData: React.Dispatch<React.SetStateAction<WorkspaceData>>; setToast: (s: string) => void; bookId: string }) {
   const [selectedCharacter, setSelectedCharacter] = useState<string | null>(null);
   const [batchCharacters, setBatchCharacters] = useState<string[]>([]);
   const [batchRelations, setBatchRelations] = useState<number[]>([]);
@@ -990,24 +1503,7 @@ function Panel({ view, data, setData, setToast, modelConnection, setModelConnect
       <RelationGraph characters={data.characters} relations={data.relations} selectedName={selected} onSelect={setSelectedCharacter} />
     </div><section className="relation-records"><header><div><h2>全部关系</h2><p>关系名称和强度由作者添加与维护。</p></div><div className="batch-actions"><button onClick={() => setBatchRelations(batchRelations.length === data.relations.length ? [] : data.relations.map((_, index) => index))}>{batchRelations.length === data.relations.length && data.relations.length ? '取消全选' : '全选关系'}</button><span>已选 {batchRelations.length}</span><button className="danger" disabled={!batchRelations.length} onClick={deleteSelectedRelations}>删除所选</button><button className="primary" onClick={() => relationDialog()}>＋ 添加关系</button></div></header>{data.relations.length === 0 ? <div className="empty-state">尚无关系记录。请先添加至少两个人物，再建立第一条关系。</div> : <div>{data.relations.map((item, index) => <article className="relation-record" key={`${item.from}-${item.to}-${index}`}><input aria-label={`选择${item.from}与${item.to}的关系`} type="checkbox" checked={batchRelations.includes(index)} onChange={(event) => setBatchRelations((old) => event.target.checked ? [...old, index] : old.filter((relationIndex) => relationIndex !== index))} /><span className="avatar">{item.from[0]}</span><div><b>{item.from} ↔ {item.to}</b><p>{item.label}</p></div><strong>{item.score}</strong><button onClick={() => relationDialog(item, index)}>编辑</button><button className="danger" onClick={() => deleteRelation(index, item)}>删除</button></article>)}</div>}</section></div>);
   }
-  return withDialog(<div className="content-page settings-page"><section><h2>本书系统提示词</h2><p>每本书可拥有独立的叙事声音与约束。点击下方预设可替换提示词，填入后仍可继续编辑。</p><textarea aria-label="本书系统提示词" value={data.book.systemPrompt} onChange={(e) => setData((d) => ({ ...d, book: { ...d.book, systemPrompt: e.target.value } }))} /><div className="preset-row">{WRITING_PROMPT_PRESETS.map((preset) => <button key={preset.label} type="button" title={`使用${preset.label}预设，替换本书系统提示词`} onClick={() => setData((d) => ({ ...d, book: { ...d.book, systemPrompt: preset.prompt } }))}>{preset.label}</button>)}</div></section><section><h2>500 万字上下文策略</h2><div className="strategy"><b>① 近期正文</b><span>保留最近章节原文</span></div><div className="strategy"><b>② 分层摘要</b><span>章节 → 卷 → 全书摘要</span></div><div className="strategy"><b>③ 混合召回</b><span>关键词、词频匹配＋可选 Embedding 语义检索</span></div><div className="strategy"><b>④ 强制上下文</b><span>命中人物、人物关系与最近时间线</span></div></section><ModelSettings value={modelConnection} onChange={setModelConnection} setToast={setToast} /><EmbeddingSettings value={embeddingConnection} onChange={setEmbeddingConnection} bookId={bookId} setToast={setToast} /><PromptGuide /></div>);
-}
-
-// 模型连接设置：填写接口地址、API Key 与模型名，仅本机访问时记住配置
-function ModelSettings({ value, onChange, setToast }: { value: ModelConnection; onChange: React.Dispatch<React.SetStateAction<ModelConnection>>; setToast: (message: string) => void }) {
-  const [localMode, setLocalMode] = useState(false);
-  useEffect(() => { setLocalMode(isLocalModelHost()); }, []);
-  function enable() {
-    if (!value.apiUrl.trim() || !value.apiKey.trim() || !value.model.trim()) { setToast('请完整填写 API 地址、API Key 和模型名称'); return; }
-    let apiUrl = '';
-    try { apiUrl = normalizeModelApiUrl(value.apiUrl); const url = new URL(apiUrl); if (!['http:', 'https:'].includes(url.protocol)) throw new Error(); } catch { setToast('API 地址必须是有效的 http 或 https 地址'); return; }
-    const connection = { apiUrl, apiKey: value.apiKey.trim(), model: value.model.trim(), enabled: true };
-    onChange(connection);
-    if (isLocalModelHost()) window.localStorage.setItem(MODEL_CONNECTION_STORAGE_KEY, JSON.stringify({ apiUrl: connection.apiUrl, apiKey: connection.apiKey, model: connection.model }));
-    setToast(isLocalModelHost() ? '模型连接已启用，并已记住在这台本机浏览器中' : '模型连接已启用，生成草稿时将立即使用');
-  }
-  function clear() { onChange({ apiUrl: '', apiKey: '', model: '', enabled: false }); if (isLocalModelHost()) window.localStorage.removeItem(MODEL_CONNECTION_STORAGE_KEY); setToast('模型连接及本机保存的配置已清除'); }
-  return <section className="model-settings"><div className="model-heading"><div><h2>模型连接</h2><p>支持 Chat Completions 与 Responses 接口；只填域名或以 /v1 结尾时会自动补全接口路径。</p></div><span className={`connection-state ${value.enabled ? 'connected' : ''}`}>{value.enabled ? (localMode ? '本机已记住' : '本次会话已启用') : '未启用'}</span></div><div className="model-form"><label>API 地址<input type="url" value={value.apiUrl} onChange={(e) => onChange((current) => ({ ...current, apiUrl: e.target.value, enabled: false }))} placeholder="https://api.openai.com/v1/chat/completions" /></label><label>API Key<input type="password" value={value.apiKey} onChange={(e) => onChange((current) => ({ ...current, apiKey: e.target.value, enabled: false }))} placeholder="sk-..." autoComplete="off" /></label><label>模型名称<input value={value.model} onChange={(e) => onChange((current) => ({ ...current, model: e.target.value, enabled: false }))} placeholder="例如：gpt-5-mini" /></label></div><div className="model-actions"><button className="primary" onClick={enable}>启用连接</button>{(value.apiUrl || value.apiKey || value.model) && <button className="danger" onClick={clear}>清除</button>}</div><small>{localMode ? '本地访问时，启用后的地址、模型名和 API Key 会保存在这台设备的浏览器本地存储中，重新打开会自动恢复。能使用该浏览器账户的人也可能读取该密钥；点击“清除”可立即移除。' : '在线访问时配置仅保存在当前页面内存中，不会写入浏览器存储。'} API Key 只在生成时发送到本站服务端，再由服务端请求你填写的 API 地址。</small></section>;
+  return withDialog(<div className="content-page settings-page"><TextModelSettings/><section><h2>本书系统提示词</h2><p>每本书可拥有独立的叙事声音与约束。点击下方预设可替换提示词，填入后仍可继续编辑。</p><textarea aria-label="本书系统提示词" value={data.book.systemPrompt} onChange={(e) => setData((d) => ({ ...d, book: { ...d.book, systemPrompt: e.target.value } }))} /><div className="preset-row">{WRITING_PROMPT_PRESETS.map((preset) => <button key={preset.label} type="button" title={`使用${preset.label}预设，替换本书系统提示词`} onClick={() => setData((d) => ({ ...d, book: { ...d.book, systemPrompt: preset.prompt } }))}>{preset.label}</button>)}</div></section><section><h2>500 万字上下文策略</h2><div className="strategy"><b>① 近期正文</b><span>保留最近章节原文</span></div><div className="strategy"><b>② 分层摘要</b><span>章节 → 卷 → 全书摘要</span></div><div className="strategy"><b>③ 混合召回</b><span>关键词、词频匹配＋可选 Embedding 语义检索</span></div><div className="strategy"><b>④ 强制上下文</b><span>命中人物、人物关系与最近时间线</span></div></section><PromptGuide /></div>);
 }
 
 // 通用编辑弹窗：按 DialogConfig 渲染字段，处理 Esc 关闭与中文输入法回车

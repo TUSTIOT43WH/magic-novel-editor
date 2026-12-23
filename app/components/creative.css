@@ -1,0 +1,279 @@
+.muse {
+  color: var(--ink);
+  background: var(--card);
+  padding: 0;
+  margin: auto;
+  width: min(790px, 94vw);
+  max-width: 94vw;
+  max-height: 90vh;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  box-shadow: var(--shadow-lg);
+  font: 14px/1.65 var(--font-sans);
+  overflow: hidden;
+}
+.muse::backdrop {
+  background: #20193466;
+  backdrop-filter: blur(5px);
+}
+.muse header,
+.muse-line,
+.muse-badges {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.muse header {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: nowrap;
+}
+.muse header b {
+  font-size: 16px;
+  white-space: nowrap;
+  color: var(--rust-dark);
+}
+.muse header small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muse header button {
+  margin-left: auto;
+  border: none;
+  font-size: 20px;
+  background: none;
+}
+.muse-layout {
+  display: grid;
+  grid-template-columns: 165px 1fr;
+  height: min(610px, 76vh);
+}
+.muse nav {
+  background: var(--card-2);
+  padding: 14px 9px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+.muse button,
+.muse input,
+.muse textarea,
+.muse select {
+  color: var(--ink);
+  background: var(--card);
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  max-width: 100%;
+}
+.muse button {
+  cursor: pointer;
+}
+.muse button:disabled {
+  opacity: 0.54;
+  cursor: not-allowed;
+}
+.muse button:hover:not(:disabled) {
+  border-color: var(--rust);
+}
+.muse nav button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  gap: 10px;
+  margin-bottom: 5px;
+  text-align: left;
+}
+.muse nav button span {
+  font: 20px Georgia;
+  width: 22px;
+  text-align: center;
+}
+.muse button[aria-pressed='true'],
+.muse-badges [data-on='true'] {
+  background: var(--rust-wash);
+  color: var(--rust-dark);
+  font-weight: 700;
+}
+.muse section {
+  padding: 22px 25px;
+  overflow: auto;
+  min-width: 0;
+}
+.muse h2 {
+  font-size: 21px;
+  margin: 0 0 13px;
+}
+.muse h3 {
+  font-size: 15px;
+  margin: 15px 0 8px;
+}
+.muse p,
+.muse small {
+  color: var(--ink-soft);
+  margin: 6px 0 12px;
+}
+.muse small {
+  display: block;
+  margin: 3px 0;
+  font-size: 12px;
+}
+.muse article {
+  background: var(--card-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.muse article b {
+  color: var(--rust-dark);
+}
+.muse article button {
+  margin: 6px 5px 0 0;
+}
+.muse input:not([type]),
+.muse textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 9px;
+}
+.muse textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+.muse input[type='number'] {
+  width: 89px;
+}
+.muse button.accent {
+  background: var(--accent-grad);
+  color: var(--studio-action);
+  border-color: transparent;
+  margin: 7px 6px 7px 0;
+}
+.muse-log {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 225px;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+.muse-log article {
+  margin: 4px 0;
+}
+.muse-pair,
+.muse-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.muse-pair article {
+  max-height: 320px;
+  overflow: auto;
+}
+.muse-summary {
+  grid-template-columns: repeat(4, 1fr);
+}
+.muse-summary div,
+.muse-badges span {
+  padding: 9px;
+  background: var(--card-2);
+  border-radius: 10px;
+}
+.muse-summary strong {
+  font-size: 20px;
+}
+.muse-heat {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+}
+.muse-heat button {
+  aspect-ratio: 1;
+  padding: 0;
+  background: var(--line);
+  border: none;
+  border-radius: 2px;
+}
+.muse-heat button[aria-pressed='true'],
+.muse-heat button:hover {
+  outline: 2px solid var(--rust-dark);
+}
+.muse-preview,
+.muse-clock {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 165px;
+  background: radial-gradient(circle, var(--card), var(--rust-wash));
+  border-radius: 14px;
+  margin: 18px 0;
+  font: bold 56px monospace;
+  color: var(--rust-dark);
+}
+.muse-launch {
+  white-space: nowrap;
+}
+.muse-alert {
+  position: fixed;
+  bottom: 116px;
+  right: 22px;
+  max-width: 255px;
+  z-index: 95;
+  box-shadow: var(--shadow-lg);
+  padding: 13px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  border-radius: 16px 16px 4px 16px;
+}
+.muse-alert button {
+  margin: 6px 6px 0 0;
+}
+.muse-alert i {
+  display: block;
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  background: var(--rust);
+  pointer-events: none;
+  animation: muse-spark 1.25s ease-out both;
+}
+@keyframes muse-spark {
+  from {
+    transform: rotate(var(--r)) translateY(-5px);
+  }
+  to {
+    transform: rotate(var(--r)) translateY(-113px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .muse-alert i {
+    display: none;
+  }
+}
+
+.muse p label + label {
+  margin-left: 12px;
+}
+.muse .muse-line p {
+  flex: 1;
+}
+.muse div.muse-heat button {
+  min-width: 0;
+}
+.muse-layout {
+  max-height: calc(90vh - 74px);
+}

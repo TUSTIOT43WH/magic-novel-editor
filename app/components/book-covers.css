@@ -1,0 +1,136 @@
+.book-cover.has-generated-cover{min-height:300px;isolation:isolate}
+.book-cover-image,.book-cover-previous{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.book-cover-previous{z-index:-3}
+.book-cover.has-generated-cover:before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,transparent 30%,#1f2639d9);z-index:-1}
+.book-cover.has-generated-cover b,.book-cover.has-generated-cover span,.book-cover.has-generated-cover small{position:relative;text-shadow:0 1px 5px #0009}
+.book-cover-menu{position:fixed;z-index:150;min-width:200px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--shadow-lg)}
+.book-cover-menu button{display:block;width:100%;padding:12px;border:0;border-radius:7px;background:transparent;text-align:left;color:var(--ink-soft);cursor:pointer;font:13px var(--font-sans)}
+.book-cover-menu button:hover,.book-cover-menu button:focus-visible{background:var(--rust-wash);color:var(--rust)}
+.cover-dialog{box-sizing:border-box;width:min(840px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;margin:auto;overflow:auto;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink-soft);box-shadow:var(--shadow-lg);font-family:var(--font-sans)}
+.cover-dialog::backdrop{background:#2a344266;backdrop-filter:blur(4px)}
+.cover-dialog>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:24px;border-bottom:1px solid var(--line-soft)}
+.cover-dialog header span{color:var(--rust);font-size:10px;letter-spacing:.15em}
+.cover-dialog h2{margin:8px 0;font:600 22px/1.5 var(--font-serif);overflow-wrap:anywhere}
+.cover-dialog header p{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.cover-close{border:0;border-radius:8px;background:var(--card-2);color:var(--muted);font-size:24px;cursor:pointer;min-width:32px;min-height:32px}
+.cover-dialog-body{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:24px;padding:24px}
+.cover-form{display:flex;flex-direction:column;align-items:stretch;gap:12px;min-width:0}
+.cover-form label{font-size:13px;font-weight:600;color:var(--ink-soft)}
+.cover-form label small{margin-left:6px;color:var(--rust);font-size:10px}
+.cover-form textarea,.cover-form select{box-sizing:border-box;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card-2);color:var(--ink-soft);font:13px/1.8 var(--font-sans)}
+.cover-form textarea{min-height:160px;resize:vertical}
+.cover-form textarea:focus,.cover-form select:focus{outline:2px solid var(--rust-soft);outline-offset:2px}
+.cover-hint{margin:0;color:var(--muted);font-size:11px;line-height:1.8}
+.cover-preview{position:relative;align-self:start;aspect-ratio:2/3;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:linear-gradient(160deg,#e9eff9,#e6e2f4);color:var(--ink-deep)}
+.cover-preview>img{width:100%;height:100%;object-fit:cover}
+.cover-preview-title{position:absolute;inset:auto 0 0;padding:28px 16px 18px;background:linear-gradient(transparent,#1f2639d9);color:#fff;font:600 22px/1.5 var(--font-serif);overflow-wrap:anywhere}
+.cover-placeholder{display:flex;height:100%;flex-direction:column;justify-content:center;align-items:center;gap:12px;padding-top:64px;text-align:center;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96' fill='none' stroke='%23b9c6ea' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M30 12h26l12 12v60H30z'/%3E%3Cpath d='M56 12v12h12'/%3E%3Cpath d='M76 24l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z' stroke='%23a89ee2'/%3E%3Cpath d='M20 70l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' stroke='%23a89ee2'/%3E%3C/svg%3E") center 18px/72px 72px no-repeat}
+.cover-placeholder>span{font-size:32px;color:var(--dai-soft)}
+.cover-placeholder>b{font-size:14px}.cover-placeholder>p{margin:0;font-size:11px;color:var(--muted)}
+.cover-dialog>footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:16px 24px;border-top:1px solid var(--line-soft);background:var(--card-2)}
+.cover-dialog>footer button{padding:10px 16px;border-radius:8px;cursor:pointer;font-size:12px}
+.cover-dialog button:disabled{opacity:.45;cursor:not-allowed}
+.cover-config-note{padding:12px;border-radius:10px;background:var(--rust-wash);font-size:12px;line-height:1.8}.cover-config-note p{margin:0 0 8px}
+.cover-error{margin:0;color:var(--rust-dark);font-size:12px;line-height:1.8}
+.cover-notice{font-size:12px;color:var(--rust);line-height:1.8}
+.image-model-settings .model-actions{flex-wrap:wrap}
+@media(max-width:640px){.cover-dialog-body{grid-template-columns:minmax(0,1fr);padding:18px;gap:18px}.cover-preview{width:180px;justify-self:center}.cover-dialog>header{padding:18px}.cover-dialog h2{font-size:18px}.cover-form textarea{font-size:16px}.cover-dialog>footer{padding:14px 18px}}
+
+/* 书库入场和封面操作的动效。书卡入场独立于滚动位置和悬停位移。 */
+.library-hero{--hx:0;--hy:0}
+.hero-copy{animation:rise-in .38s ease both}
+.hero-side{display:flex;flex-direction:column;align-items:flex-end;gap:14px;animation:rise-in .42s .12s ease both}
+.hero-art{width:252px;height:165px;flex:0 0 auto;overflow:visible}
+.hero-art>g{transition:transform .28s ease-out}
+.hero-glow{transform:translate3d(calc(var(--hx)*-12px),calc(var(--hy)*-8px),0)}
+.hero-book{transform:translate3d(calc(var(--hx)*4px),calc(var(--hy)*3px),0)}
+.hero-pages{transform:translate3d(calc(var(--hx)*16px),calc(var(--hy)*11px),0)}
+.hero-stars{transform:translate3d(calc(var(--hx)*9px),calc(var(--hy)*6px),0)}
+.hero-stars .twinkle{transform-box:fill-box;transform-origin:center;animation:library-star-twinkle 2.6s ease-in-out infinite alternate}
+.hero-stars>g:nth-child(2) .twinkle{animation-delay:.35s}
+.hero-stars>g:nth-child(3) .twinkle{animation-delay:.7s}
+
+.books-home .book-grid>article{
+  --book-entry-delay:.32s;
+  animation:rise-in .32s var(--book-entry-delay) cubic-bezier(.22,1,.36,1) backwards;
+  animation-timeline:auto;
+  transition:translate .18s ease,box-shadow .18s ease,border-color .18s ease;
+}
+.books-home .book-grid>article:nth-child(2){--book-entry-delay:.39s}
+.books-home .book-grid>article:nth-child(3){--book-entry-delay:.46s}
+.books-home .book-grid>article:nth-child(4){--book-entry-delay:.53s}
+.books-home .book-grid>article:nth-child(5){--book-entry-delay:.6s}
+.books-home .book-grid>article:nth-child(n+6){--book-entry-delay:.67s}
+.books-home .book-grid>article:hover{translate:0 -4px;transform:none}
+.book-cover-image,.book-cover-previous{transition:transform .28s ease}
+.book-grid>article:hover :is(.book-cover-image,.book-cover-previous){transform:scale(1.045)}
+.book-cover-spine{
+  position:absolute;inset:10% auto 8% 0;width:4px;z-index:1;pointer-events:none;
+  opacity:0;transform:scaleY(.68);
+  background:linear-gradient(180deg,transparent,#d2dbff 27%,#b1bdfa 68%,transparent);
+  box-shadow:2px 0 11px #b1bdfa80;
+  transition:opacity .18s ease,transform .18s ease;
+}
+.book-grid>article:hover .book-cover-spine{opacity:1;transform:scaleY(1)}
+.book-cover.has-generated-cover::before{opacity:.82;transition:opacity .2s ease}
+.book-grid>article:hover .book-cover.has-generated-cover::before{opacity:1}
+.book-grid>article:hover .book-cover:not(.has-generated-cover){background:linear-gradient(165deg,#e3ebf7,#dce4f2 55%,#e3def4)!important}
+.book-grid>article:hover .book-cover:not(.has-generated-cover) b{color:#1a212b}
+
+/* 新封面从底部显露。旧图在下面保留到过渡结束，之后再亮起星光。 */
+.book-cover-image.cover-reveal{animation:book-cover-reveal .42s cubic-bezier(.26,.7,.3,1) both}
+.book-grid .cover-stars>i{animation-duration:.4s}
+.book-grid .cover-stars>i:nth-child(1){animation-delay:.43s}
+.book-grid .cover-stars>i:nth-child(2){animation-delay:.49s}
+.book-grid .cover-stars>i:nth-child(3){animation-delay:.54s}
+
+.book-cover-menu{animation:book-menu-in .16s cubic-bezier(.22,.8,.36,1) both}
+.cover-dialog[open]{animation:book-dialog-in .27s cubic-bezier(.2,.8,.3,1) both}
+.cover-dialog[open]::backdrop{animation:fade-in .23s ease both}
+.cover-preview-new{animation:fade-in .28s ease both}
+.cover-shimmer-over{position:absolute;inset:0;z-index:2;overflow:hidden;pointer-events:none;background:#dbe5ff18}
+.cover-shimmer-over::after{
+  content:'';position:absolute;inset:-12% auto;width:55%;height:124%;
+  background:linear-gradient(90deg,transparent,#f3f6ff68,transparent);
+  animation:book-cover-shimmer 1.8s linear infinite;
+}
+.cover-busy-tag{position:absolute;left:10px;top:10px;z-index:3;padding:4px 10px;border:1px solid var(--rust-line);border-radius:999px;background:#ffffffd9;color:var(--rust-dark);font-size:11px;animation:fade-in .16s ease both}
+
+@keyframes library-star-twinkle{from{opacity:.55;transform:scale(.8)}to{opacity:1;transform:scale(1.1)}}
+@keyframes library-paper-rise{
+  from{opacity:0;translate:var(--paper-start-x) var(--paper-start-y);scale:.72}
+  68%{opacity:1;translate:0 -4px;scale:1}
+  to{opacity:1;translate:0 0;scale:1}
+}
+@keyframes library-paper-trail{from{opacity:0}to{opacity:.75}}
+@keyframes book-cover-reveal{from{clip-path:inset(100% 0 0)}to{clip-path:inset(0)}}
+@keyframes book-menu-in{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+@keyframes book-dialog-in{from{opacity:0;transform:translateY(9px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes book-cover-shimmer{from{transform:translateX(-140%) skewX(-19deg)}to{transform:translateX(225%) skewX(-19deg)}}
+
+/* 稿纸依次从书脊飞出，结束后保留原有的分层视差。 */
+@media(min-width:1101px) and (prefers-reduced-motion:no-preference){
+  .hero-paper{
+    transform-box:fill-box;
+    transform-origin:center;
+    animation:library-paper-rise .46s var(--paper-delay) cubic-bezier(.2,.65,.35,1) backwards;
+  }
+  .hero-paper-left{--paper-start-x:38px;--paper-start-y:52px;--paper-delay:.16s}
+  .hero-paper-center{--paper-start-x:-30px;--paper-start-y:77px;--paper-delay:.23s}
+  .hero-paper-right{--paper-start-x:-75px;--paper-start-y:28px;--paper-delay:.3s}
+  .hero-paper-trail{animation:library-paper-trail .32s .31s ease-out backwards}
+}
+@media(max-width:640px){
+  .hero-art{display:none}
+  .hero-side{align-items:flex-start}
+}
+@media(prefers-reduced-motion:reduce){
+  .hero-copy,.hero-side,.books-home .book-grid>article,.book-cover-menu,.cover-dialog[open],.cover-preview-new,.book-cover-image.cover-reveal{
+    animation:fade-in .1s ease both;
+    animation-delay:0s;
+  }
+  .hero-art>g,.hero-stars .twinkle{transform:none;transition:none;animation:none}
+  .books-home .book-grid>article:hover{translate:none}
+  .book-grid>article:hover :is(.book-cover-image,.book-cover-previous),.book-cover-spine,.book-grid>article:hover .book-cover-spine{transform:none}
+  .book-grid .cover-stars,.cover-shimmer-over::after{display:none}
+}

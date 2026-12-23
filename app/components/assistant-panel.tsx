@@ -9,9 +9,10 @@ type StoredBook = AssistantBook & { assistant?: AssistantStore };
 type Runtime = { bookId: string; question: string; editingId?: string; running: boolean; progress: string };
 const idle = (bookId: string): Runtime => ({ bookId, question: '', running: false, progress: '' });
 const EMPTY_MESSAGES: AssistantMessage[] = [];
-export function useWritingAssistant<T extends StoredBook>({ bookId, data, setData, connection, prefetch }: {
-  bookId: string; data: T; setData: Dispatch<SetStateAction<T>>; connection?: AssistantConnection; prefetch: (question: string) => string;
+export function useWritingAssistant<T extends StoredBook>({ bookId, data, setData, connection, route, prefetch }: {
+  bookId: string; data: T; setData: Dispatch<SetStateAction<T>>; connection?: AssistantConnection; route?: (task:import('../lib/providers/provider-types').Task)=>AssistantConnection|undefined; prefetch: (question: string) => string;
 }) {
+  const [purpose,setPurpose] = useState<'assistant'|'character'|'knowledge'|'outline'>('assistant');
   const [runtime, setRuntime] = useState<Runtime>(() => idle(bookId));
   const state = runtime.bookId === bookId ? runtime : idle(bookId);
   const flight = useRef<{ controller: AbortController; finish: () => void } | null>(null);
@@ -53,16 +54,17 @@ export function useWritingAssistant<T extends StoredBook>({ bookId, data, setDat
     updateStore((old) => ({ ...old, sessions: old.sessions.filter((x) => x.id !== id), activeId: old.activeId === id || active?.id === id ? 'new' : old.activeId }));
     if (active?.id === id) setRuntime(idle(bookId));
   }
-  async function ask(confirmed = false) {
-    const question = state.question.trim();
+  async function ask(confirmed = false, dictated?: string) {
+    const question = (dictated ?? state.question).trim();
+    const editingId = dictated === undefined ? state.editingId : undefined;
     if (!question || flight.current) return;
     if (question.length > 12000) { setRuntime({ ...state, progress: '问题过长，请控制在12000字符以内' }); return; }
-    const index = state.editingId ? active?.messages.findIndex((x) => x.id === state.editingId) ?? -1 : -1;
-    if (state.editingId && index < 0) return;
+    const index = editingId ? active?.messages.findIndex((x) => x.id === editingId) ?? -1 : -1;
+    if (editingId && index < 0) return;
     if (index >= 0 && active && active.messages.length > index + 2 && !confirmed) return;
     const history = active ? index >= 0 ? active.messages.slice(0, index) : active.messages : [];
     const sessionId = active?.id || crypto.randomUUID();
-    const questionId = state.editingId || crypto.randomUUID(); const answerId = crypto.randomUUID();
+    const questionId = editingId || crypto.randomUUID(); const answerId = crypto.randomUUID();
     const now = Date.now();
     const next: AssistantSession = { id: sessionId, title: active?.manualTitle ? active.title : assistantTitle(history.find((m) => m.role === 'author')?.content || question), manualTitle: active?.manualTitle, createdAt: active?.createdAt || now, messages: [...history, { id: questionId, role: 'author', content: question }, { id: answerId, role: 'assistant', content: '', status: 'running' }] };
     updateStore((old) => ({ ...old, activeId: sessionId, sessions: old.sessions.some((x) => x.id === sessionId) ? old.sessions.map((x) => x.id === sessionId ? next : x) : [next, ...old.sessions] }));
@@ -71,26 +73,38 @@ export function useWritingAssistant<T extends StoredBook>({ bookId, data, setDat
     const controller = new AbortController();
     const token = { controller, finish: () => patch({ status: 'stopped' }) }; flight.current = token;
     const live = () => flight.current === token && !controller.signal.aborted;
+    let finalAnswer = '';
+    let cited: string[] = [];
     try {
       const allowBook = store.allowBook !== false;
+      const story = allowBook && detectStoryIntent(question, data).isStory;
+      const task = dictated !== undefined ? (story ? 'petTools' : 'pet') : purpose;
+      const purposePrompt = {assistant:'',character:'请分析人物，区分已有设定和推测。',knowledge:'请整理知识库条目，区分书内事实和补充建议。',outline:'请根据材料拟定分章大纲。'};
+      const prompt = dictated === undefined ? purposePrompt[purpose] + question : question;
       await runWritingAssistant({
-        question, history, data, allowBook, connection, signal: controller.signal,
+        question:prompt, history, data, allowBook, connection: route ? route(task) : connection, signal: controller.signal,
         prefetch: allowBook && detectStoryIntent(question, data).isStory ? prefetch(question) : '',
-        onText: (content) => { if (live()) patch({ content }); },
-        onSources: (sources) => { if (live()) patch({ sources }); },
+        onText: (content) => { if (live()) { finalAnswer = content; patch({ content }); } },
+        onSources: (sources) => { if (live()) { cited = sources; patch({ sources }); } },
         onNotice: (notice) => { if (live()) patch({ notice }); },
         onBookContext: () => { if (live()) patch({ bookContext: true }); },
         onProgress: (progress) => { if (live()) setRuntime((old) => ({ ...old, progress })); },
       });
-      if (live()) patch({ status: 'complete' });
+      if (live()) {
+        patch({ status: 'complete' });
+        return finalAnswer + (cited.length ? '\n\n出处：' + cited.join('、') : '');
+      }
     } catch (error) {
-      if (live()) patch({ status: 'error', notice: '回答中断：' + (error instanceof Error ? error.message : '模型请求失败') });
+      if (live()) {
+        patch({ status: 'error', notice: '回答中断：' + (error instanceof Error ? error.message : '模型请求失败') });
+        if (dictated !== undefined) throw error;
+      }
     } finally {
       if (flight.current === token) { flight.current = null; setRuntime((old) => ({ ...old, running: false, progress: '' })); }
     }
   }
   return {
-    ...state, sessions: store.sessions, session: active, allowBook: store.allowBook !== false,
+    ...state, purpose, setPurpose, model: route?.(purpose)?.model, sessions: store.sessions, session: active, allowBook: store.allowBook !== false,
     setQuestion: (question: string) => setRuntime({ ...state, question }),
     setAllowBook: (allowBook: boolean) => updateStore((old) => ({ ...old, allowBook })),
     cancelEdit: () => setRuntime({ ...state, question: '', editingId: undefined }),
@@ -157,6 +171,7 @@ export function AssistantPanel({ assistant, compact = false }: { assistant: Assi
     </div>
     <form className={compact ? 'float-compose' : 'assistant-compose'} onSubmit={(e) => { e.preventDefault(); ask(); }}>
       {a.editingId && <div className="assistant-edit-hint"><span>重问将覆盖旧回答；后续对话将移除</span><button type="button" onClick={a.cancelEdit}>取消修改</button></div>}
+      <label className="pm-purpose"><select aria-label="助手任务" disabled={a.running} value={a.purpose} onChange={e=>a.setPurpose(e.target.value as typeof a.purpose)}><option value="assistant">提问助手</option><option value="character">人物分析</option><option value="knowledge">知识库整理</option><option value="outline">大纲生成</option></select><span title={a.model}>{a.model||'服务端配置'}</span></label>
       <textarea aria-label="助手问题" value={a.question} maxLength={12000} onChange={(e) => a.setQuestion(e.target.value)} placeholder="咨询创作、历史资料或本书情节……" />
       <div><label className="rag-switch"><input type="checkbox" checked={a.allowBook} disabled={a.running} onChange={(e) => a.setAllowBook(e.target.checked)} /><i /><b>允许查阅本书</b></label>{a.running ? <button type="button" className="primary" onClick={a.stop}>停止生成</button> : <button className="primary" type="submit" disabled={!a.question.trim()}>{a.editingId ? '重新提问' : '发送问题'}</button>}</div>
       <small className="assistant-privacy">{a.allowBook ? '仅在提问时按需发送本书片段；不联网搜索。' : '仅携带通用对话历史，不发送查书资料。'} 标题由首问在本地自动提炼。</small>

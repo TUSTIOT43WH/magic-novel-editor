@@ -1,0 +1,482 @@
+.writing-pet {
+  display: none;
+  z-index: 69;
+  color: var(--ink-soft);
+}
+@media (min-width: 1101px) {
+  .writing-pet {
+    display: grid;
+  }
+  .rail .writing-pet {
+    justify-items: center;
+    flex: none;
+    margin: 2px 0;
+  }
+  .rail .writing-pet .writing-pet-launcher {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 42px;
+    border: 0;
+    color: var(--ink);
+    font: 13px var(--font-sans);
+    border-radius: 10px;
+    background: none;
+    padding: 0 6px;
+  }
+  .rail .writing-pet .writing-pet-launcher:hover {
+    background: var(--rust-wash);
+  }
+  .nav-collapsed .rail .writing-pet-launcher span {
+    display: none;
+  }
+}
+.writing-pet[data-enabled='true'] {
+  position: fixed;
+  right: 16px;
+  bottom: 18px;
+  width: var(--pet-size);
+  height: var(--pet-size);
+  pointer-events: none;
+  font-family: var(--font-sans, sans-serif);
+}
+.writing-pet[data-enabled='true'][data-free='true'] {
+  inset: var(--pet-y) auto auto var(--pet-x);
+}
+.writing-pet[data-enabled='true'] .writing-pet-launcher {
+  width: var(--pet-size);
+  height: var(--pet-size);
+  padding: 0;
+  margin: 0;
+  touch-action: none;
+  pointer-events: auto;
+  border: 0;
+  outline-offset: -3px;
+  border-radius: 50%;
+  background: none;
+  cursor: grab;
+  user-select: none;
+  filter: drop-shadow(0 3px 2px #20162a25);
+}
+.writing-pet[data-enabled='true'] .writing-pet-launcher:active {
+  cursor: grabbing;
+}
+.writing-pet[data-enabled='true'] .writing-pet-panel {
+  position: fixed;
+  pointer-events: auto;
+  left: calc(var(--pet-x, 8px) + var(--pet-size) + 8px);
+  bottom: clamp(16px, calc(100dvh - var(--pet-y, 100dvh) - var(--pet-size)), max(16px, 100dvh - 574px));
+  max-width: min(348px, 100vw - 182px);
+  max-height: min(554px, 100dvh - 24px);
+  transform-origin: bottom left;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.writing-pet[data-enabled='true'][data-open-left='true'] .writing-pet-panel {
+  left: auto;
+  right: calc(100vw - var(--pet-x, calc(100vw - 16px - var(--pet-size))) + 8px);
+  transform-origin: bottom right;
+}
+.writing-pet button.ink-change {
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 12px;
+}
+.writing-pet button.ink-change:hover {
+  background: var(--studio-panel);
+}
+.ink-switch {
+  padding: 10px 14px 0;
+}
+.ink-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 11px 14px 0;
+}
+.ink-tools button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--ink);
+  background: var(--card-2);
+  font-size: 12px;
+}
+.ink-tools button:hover {
+  border-color: var(--rust);
+  color: var(--rust);
+}
+.writing-pet .writing-pet-preferences input[type='range'] {
+  accent-color: var(--rust);
+  min-width: 80px;
+  flex: 1;
+}
+.writing-pet .writing-pet-preferences button {
+  margin-left: 10px;
+}
+.writing-pet[data-motion='false'] .writing-pet-panel {
+  animation: none;
+}
+.writing-pet button,
+.writing-pet textarea,
+.writing-pet select {
+  font-family: inherit;
+}
+
+.writing-pet button:not(:disabled) {
+  cursor: pointer;
+}
+
+.writing-pet button:focus-visible,
+.writing-pet textarea:focus-visible,
+.writing-pet select:focus-visible {
+  outline: 2px solid var(--rust);
+  outline-offset: 2px;
+}
+
+.writing-pet button:disabled {
+  opacity: 0.6;
+}
+
+.writing-pet-preferences {
+  width: 100%;
+  padding-bottom: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.writing-pet-preferences summary {
+  cursor: pointer;
+  margin: 6px 0;
+}
+.writing-pet-preferences label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 5px;
+}
+.writing-pet-preferences select {
+  max-width: 150px;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 2px 5px;
+}
+
+.writing-pet-panel {
+  width: 341px;
+  max-width: 100%;
+  max-height: calc(100dvh - 106px);
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 21px;
+  background: var(--card);
+  box-shadow: var(--shadow-lg);
+  transform-origin: bottom right;
+  animation: writing-pet-appear 0.24s cubic-bezier(0.2, 0.75, 0.3, 1);
+}
+
+.writing-pet-header {
+  position: relative;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 33px;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  background: linear-gradient(118deg, var(--dai-wash), var(--rust-wash));
+}
+
+.writing-pet-header h2 {
+  margin: 0 0 5px;
+  color: var(--ink-deep);
+  font: 600 16px/1.24 var(--font-serif);
+}
+
+.writing-pet-header p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 14px;
+  margin: 0;
+  color: var(--rust-dark);
+  font-size: 11px;
+}
+
+.writing-pet-header p::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+
+.writing-pet[data-activity='listening'] .writing-pet-header p {
+  color: #a44e5e;
+}
+
+.writing-pet-close {
+  display: grid;
+  align-self: start;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--ink-mid);
+  border: 0;
+  border-radius: 11px;
+  background: #ffffff9c;
+  font-size: 22px;
+}
+
+.writing-pet-form {
+  display: grid;
+  gap: 9px;
+  padding: 12px 15px;
+}
+
+.writing-pet-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card-2);
+}
+
+.writing-pet-modes button {
+  height: 32px;
+  padding: 2px 8px;
+  color: var(--ink-mid);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+}
+
+.writing-pet-modes button[aria-pressed='true'] {
+  color: var(--rust-dark);
+  border-color: var(--line);
+  background: var(--card);
+  box-shadow: 0 1px 4px #545c8b12;
+  font-weight: 600;
+}
+
+.writing-pet-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-mid);
+  font-size: 12px;
+}
+
+.writing-pet-count select,
+.writing-pet-form textarea {
+  color: var(--ink-deep);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  font-size: 12px;
+}
+
+.writing-pet-count select {
+  padding: 5px 8px;
+}
+
+.writing-pet-form textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 9px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.writing-pet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 6px;
+}
+
+.writing-pet-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: var(--ink-mid);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.writing-pet-actions .writing-pet-mic {
+  margin-right: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.writing-pet-mic svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.writing-pet-actions .writing-pet-mic[aria-pressed='true'] {
+  color: #974358;
+  border-color: #e1b5c2;
+  background: #fff0f4;
+}
+
+.writing-pet-actions .writing-pet-send {
+  color: white;
+  border-color: transparent;
+  background: #635699;
+}
+
+.writing-pet-actions .writing-pet-stop {
+  color: #974358;
+  border-color: #e1b5c2;
+}
+
+.writing-pet-help,
+.writing-pet-error,
+.writing-pet-transcribing {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.writing-pet-transcribing {
+  border-left: 2px solid var(--dai);
+  padding-left: 8px;
+}
+
+.writing-pet-error {
+  color: #974358;
+}
+
+.writing-pet-reply {
+  display: grid;
+  gap: 5px;
+  margin: 0 15px 12px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--rust-wash);
+}
+
+.writing-pet-reply > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.writing-pet-reply h3 {
+  margin: 0;
+  color: var(--ink-deep);
+  font-size: 12px;
+}
+
+.writing-pet-reply p {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.writing-pet-reply button,
+.writing-pet-footer button {
+  padding: 4px 0;
+  color: var(--rust-dark);
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+}
+
+.writing-pet-footer {
+  padding: 4px 15px 7px;
+  border-top: 1px solid var(--line-soft);
+  text-align: right;
+}
+
+@keyframes writing-pet-appear {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .writing-pet-panel {
+    animation: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .writing-pet[data-enabled='true'] {
+    display: grid;
+  }
+}
+@media (max-width: 940px) {
+  .writing-pet[data-enabled='true'][data-open-left] .writing-pet-panel {
+    inset: auto 12px 12px auto;
+    max-width: calc(100vw - 24px);
+  }
+}
+
+.writing-pet[data-enabled='true'][data-expanded='true'] {
+  z-index: 88;
+}
+.writing-pet .writing-pet-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: var(--card);
+}
+.writing-pet .writing-pet-panel {
+  max-height: calc(100dvh - 28px);
+}
+.writing-pet .writing-pet-preferences {
+  text-align: left;
+}
+.writing-pet .writing-pet-preferences label:has(input[type='checkbox']) {
+  justify-content: flex-start;
+}
+.writing-pet .writing-pet-preferences button {
+  margin-left: 0;
+  margin-right: 12px;
+}
+.writing-pet .writing-pet-preferences summary {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+body:has(.studio-shell[data-view='editor']:is(.focus-mode, .right-collapsed))
+  .writing-pet[data-enabled='true'][data-free='false'] {
+  bottom: 78px;
+}
+.writing-pet[data-enabled='true'] .writing-pet-launcher {
+  clip-path: ellipse(49% 46% at center);
+}

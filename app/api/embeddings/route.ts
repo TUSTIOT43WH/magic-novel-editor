@@ -23,9 +23,9 @@ export async function POST(request: Request) {
   const timeout = setTimeout(cancel, 60000);
   try {
     const upstream = await fetch(apiUrl, {
-      method: 'POST', signal: abort.signal,
+      method: 'POST', signal: abort.signal, redirect: 'manual',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-      body: JSON.stringify({ model: connection.model.trim(), input, encoding_format: 'float' }),
+      body: JSON.stringify({ model: connection.model.trim(), input, ...(new URL(apiUrl).hostname === 'open.bigmodel.cn' ? {} : { encoding_format: 'float' }) }),
     });
     if (!upstream.ok) {
       // 不回显上游原文，避免兼容服务把密钥或作者原文夹在错误消息中。

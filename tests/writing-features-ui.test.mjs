@@ -69,7 +69,15 @@ test('writing browser: optional embeddings, local incremental cache, selected sk
       await route.fulfill({ json: { vectors: body.input.map((input) => input.includes('语义证据乙') ? [0, 1, 0] : input.includes('前文原文') ? [0.8, 0.2, 0] : [1, 0, 0]) } });
     });
     await p.route('**/api/generate', async (route) => {
-      generationRequests.push(route.request().postDataJSON());
+      const body = route.request().postDataJSON();
+      if (body.task === 'connection-test') {
+        assert.equal(body.connection.presetId, 'deepseek');
+        assert.equal(body.connection.apiKey, 'mock-text-key-only');
+        assert.ok(!body.vibe && !body.context, '只测连接不应附送书稿');
+        await route.fulfill({ json: { ok: true } });
+        return;
+      }
+      generationRequests.push(body);
       await route.fulfill({ contentType: 'text/plain; charset=utf-8', body: '抱歉，无法生成该内容。' });
     });
     const settings = () => p.getByLabel('作品设置', { exact: true }).click();
@@ -97,11 +105,19 @@ test('writing browser: optional embeddings, local incremental cache, selected sk
     await p.goto(base.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.locator('.book-row strong').filter({ hasText: '界面测试书甲' }).waitFor();
     await settings();
+    const textSettings = p.locator('.text-model-settings');
+    assert.ok(await textSettings.locator('.pm-blank').count() >= 22);
+    await textSettings.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+    await textSettings.getByLabel('API Key', { exact: true }).fill('mock-text-key-only');
+    await textSettings.getByRole('button', { name: '保存并启用', exact: true }).click();
+    await p.getByRole('status').filter({ hasText: 'DeepSeek 连接已启用' }).waitFor();
+    await textSettings.getByRole('button',{name:'Embedding 检索',exact:true}).click();
     const embeddingSettings = p.getByLabel('Embedding 模型设置', { exact: true });
+    await embeddingSettings.getByRole('button',{name:'自定义接口',exact:true}).click();
     await p.getByLabel('Embedding API 地址', { exact: true }).fill('https://embedding.invalid/compatible-mode/v1');
     await p.getByLabel('Embedding API Key', { exact: true }).fill('fake-embedding-key-only-for-ui-test');
     await p.getByLabel('Embedding 模型名称', { exact: true }).fill('test-embedding-model');
-    await p.getByRole('button', { name: '启用 Embedding 连接', exact: true }).click();
+    await p.getByRole('button', { name: '保存并启用', exact: true }).click();
     assert.equal(embeddingRequests.length, 0, '启用配置不应自动发送书稿');
     await p.getByRole('button', { name: '测试 Embedding 连接', exact: true }).click();
     await embeddingSettings.getByRole('status').filter({ hasText: '连接成功' }).waitFor();
@@ -178,6 +194,9 @@ test('writing browser: optional embeddings, local incremental cache, selected sk
     await p.locator('.generate').click();
     await p.getByText('AI 草稿已生成', { exact: true }).waitFor();
     const sent = generationRequests.at(-1);
+    assert.equal(sent.connection.presetId, 'deepseek');
+    assert.equal(sent.connection.apiUrl, 'https://api.deepseek.com');
+    assert.equal(sent.connection.model, 'deepseek-flash');
     assert.equal(sent.writingSkills.length, 2);
     assert.ok(sent.writingSkills.some((item) => item.instructions === '通过动作营造悬念，不解释异常来源。'));
     const imported = sent.writingSkills.find((item) => item.title === '测试导入技能');

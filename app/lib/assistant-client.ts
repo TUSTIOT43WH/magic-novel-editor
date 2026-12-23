@@ -53,7 +53,7 @@ export async function runWritingAssistant(options: AssistantRunOptions) {
   const { question, history, data, allowBook, connection, signal, onText, onSources, onNotice, onProgress } = options;
   const intent = detectStoryIntent(question, data);
   let responses = false;
-  try { responses = Boolean(connection && new URL(connection.apiUrl).pathname.replace(/\/+$/, '').endsWith('/responses')); } catch {}
+  try { responses = Boolean(connection && !connection.profileId && new URL(connection.apiUrl).pathname.replace(/\/+$/, '').endsWith('/responses')); } catch {}
   let tools = allowBook && !responses;
   let budget = 12000; const sources = new Set<string>();
   const prefetch = allowBook && intent.isStory ? (options.prefetch || '').slice(0, 2000) : '';

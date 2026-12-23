@@ -1,0 +1,104 @@
+.novel-studio-slot{display:flex;flex:1;min-height:0;overflow:hidden}
+.novel-studio-slot[hidden]{display:none}
+.novel-studio{
+  flex:1;
+  width:100%;
+  max-width:1150px;
+  margin-inline:auto;
+}
+.novel-studio-hero{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:6px 0 20px;
+  border-bottom:1px solid var(--line);
+  background:transparent;
+}
+.novel-studio h1,.novel-studio h2{color:var(--ink-deep);font-family:var(--font-serif);margin:0}
+.novel-studio h1{font-size:clamp(30px,3vw,42px);font-weight:600;letter-spacing:.02em}
+.novel-studio h2{font-size:19px}
+.novel-studio p{color:var(--muted);font-size:13px;line-height:1.65;margin:7px 0}
+.novel-toolbar,.novel-actions,.novel-model,.novel-draft-tabs{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.novel-toolbar{margin:14px 0;justify-content:space-between}
+.novel-model{max-width:100%}
+.novel-step,.novel-progress{
+  padding:19px;
+  margin:14px 0;
+  border:1px solid var(--line);
+  border-radius:var(--r-lg);
+  background:var(--card);
+}
+.novel-step header,.novel-progress{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.novel-progress>div{flex:1;min-width:0}
+.novel-progress strong{color:var(--rust-dark);font-size:13px}
+.novel-progress small,.novel-actions small{margin-left:8px}
+.novel-progress progress{display:block;width:100%;height:6px;margin-top:10px;accent-color:var(--rust)}
+.novel-studio small{color:var(--muted);font-size:11px}
+.novel-step label,.novel-toolbar>label{display:grid;gap:6px;margin:10px 0;color:var(--ink-soft);font-size:12px}
+.novel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.novel-choices{grid-template-columns:repeat(3,minmax(0,1fr))}
+.novel-step :is(input,select,textarea),.novel-toolbar>label select{
+  width:100%;
+  min-width:0;
+  padding:8px 10px;
+  color:var(--ink-deep);
+  font:inherit;
+  border:1px solid var(--line-strong);
+  border-radius:var(--r-sm);
+  background:var(--card-2);
+}
+.novel-step :is(input,select,textarea):focus,.novel-toolbar>label select:focus{
+  border-color:var(--rust);
+  outline:2px solid var(--rust-wash);
+  outline-offset:1px;
+}
+.novel-step textarea{min-height:80px;resize:vertical;line-height:1.65}
+.novel-step [aria-label="导入正文预览"],.novel-step [aria-label="断点原文"]{min-height:180px}
+.novel-actions{margin-top:10px}
+.novel-step button:disabled{opacity:.55;cursor:default;transform:none}
+.novel-anchor{margin:10px 0;padding:2px 12px 10px;border-left:2px solid var(--dai-soft);background:var(--card-2)}
+.novel-studio summary{cursor:pointer;color:var(--rust-dark);font-size:12px}
+.novel-anchor details textarea{margin-top:8px}
+.novel-feedback{
+  padding:10px 13px;
+  border:1px solid var(--rust-line);
+  border-radius:var(--r-sm);
+  background:var(--rust-wash);
+  color:var(--rust-dark)!important;
+}
+.novel-feedback.error{border-color:var(--line-strong);background:var(--card-2);color:var(--danger,#a94751)!important}
+.novel-state{padding:4px 9px;border-radius:999px;background:var(--rust-wash);color:var(--rust-dark)!important}
+.novel-plan{display:grid;gap:10px;margin:12px 0;padding:0 0 0 24px;color:var(--muted);font-size:13px}
+.novel-plan li{padding:6px 0}
+.novel-plan li textarea{display:block;margin-top:7px}
+.novel-sources{margin-top:14px}
+.novel-sources ul{color:var(--muted);font-size:12px}
+.novel-results{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.novel-draft-tabs{margin:9px 0}
+.novel-draft-tabs button[aria-pressed="true"]{border-color:var(--rust);background:var(--rust-wash);color:var(--rust-dark)}
+.novel-step :is(.novel-live,.novel-manuscript){
+  display:block;
+  width:100%;
+  min-height:220px;
+  margin:0;
+  padding:14px;
+  overflow-wrap:anywhere;
+  white-space:pre-wrap;
+  border:1px solid var(--line);
+  border-radius:var(--r-sm);
+  background:var(--card-2);
+  color:var(--ink-deep);
+  font:14px/1.9 var(--font-read);
+}
+@media(max-width:700px){.novel-fields,.novel-choices{grid-template-columns:1fr}.novel-studio-hero,.novel-step{padding:14px}}
+.novel-recall-option{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;color:var(--muted)}
+.novel-recall-option>label{display:inline-flex;align-items:center;gap:7px;margin:0}
+.novel-recall-option input[type=checkbox]{width:15px;height:15px;accent-color:var(--rust)}
+.novel-recall-option small[role=status]{flex-basis:100%}
